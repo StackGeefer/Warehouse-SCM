@@ -72,11 +72,24 @@
   var TRUNC_RE = /^(\d{9}|[A-Z]\d{8})$/;
   var OLD_RE = /^[A-Z]\d{9}$/;
   function kmapOf(ds) { return (ds && ds.stock && ds.stock.kmap) || {}; }
+  function normD(d) { return String(d || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
   // Kode material di export ZMB52 baru terpotong 9 karakter (890588450900 -> 890588450).
   // Kode lengkap dicari dari padanan Old KIMAP (kolom Matl no.); bila belum diketahui, material tetap
   // memakai Old KIMAP-nya (atau kode terpotong + penanda) agar tidak tercampur dengan material lain.
   function resolveStockCodes(ds, p, notes) {
-    var km = ds.stock.kmap || (ds.stock.kmap = {}), learned = 0;
+    var km = ds.stock.kmap || (ds.stock.kmap = {}), kk = ds.stock.kkey || {}, kn = ds.stock.knew || {}, learned = 0;
+    // New KIMAP lengkap yang diketahui, per awalan 9 karakter (untuk baris tanpa Old KIMAP: dicocokkan dengan deskripsi)
+    var pre = {};
+    function addPre(code, d) { (pre[code.slice(0, 9)] = pre[code.slice(0, 9)] || []).push([code, normD(d)]); }
+    Object.keys(kn).forEach(function (c) { addPre(c, kn[c]); });
+    Object.keys(km).forEach(function (o) { if (!kn[km[o][0]]) addPre(km[o][0], km[o][1]); });
+    function byDesc(t, d) {
+      d = normD(d);
+      var hit = (pre[t] || []).filter(function (x) { return x[1] && d && (x[1].indexOf(d) === 0 || d.indexOf(x[1]) === 0); });
+      var uniq = {}; hit.forEach(function (x) { uniq[x[0]] = 1; });
+      var u = Object.keys(uniq);
+      return u.length === 1 ? u[0] : null;
+    }
     // pasangan dari baris berkode lengkap (export dengan kolom Material penuh)
     p.rows.forEach(function (r) {
       var old = r[10];
@@ -86,8 +99,10 @@
     var full = 0, keepOld = 0, unk = {}, unkRows = 0, descs = {};
     p.rows.forEach(function (r) {
       if (!TRUNC_RE.test(r[1])) return;
-      var t = r[1], cand = r[10] && km[r[10]] && km[r[10]][0];
-      if (cand && cand.indexOf(t) === 0) { r[1] = cand; full++; return; }
+      var t = r[1], cands = [r[10] && km[r[10]] && km[r[10]][0], r[12] && kk[r[12]], r[12] && km[r[12]] && km[r[12]][0]];
+      for (var ci = 0; ci < cands.length; ci++) if (cands[ci] && cands[ci].indexOf(t) === 0) { r[1] = cands[ci]; full++; return; }
+      var bd = byDesc(t, r[2]);
+      if (bd) { r[1] = bd; full++; return; }
       r[11] = t; // awalan New KIMAP (kode lengkap belum diketahui)
       if (r[10]) { r[1] = r[10]; keepOld++; return; }
       (descs[t] = descs[t] || {})[r[2]] = 1; unk[t] = 1; unkRows++;
@@ -111,12 +126,15 @@
       if (p.type === 'kmap') {
         ds.stock = ds.stock || { plants: {} };
         var km = ds.stock.kmap || (ds.stock.kmap = {}), add = 0, chg = 0;
+        var kk = ds.stock.kkey || (ds.stock.kkey = {}), kn = ds.stock.knew || (ds.stock.knew = {}), ext = 0;
+        Object.keys(p.keys || {}).forEach(function (k) { if (kk[k] !== p.keys[k]) { kk[k] = p.keys[k]; ext++; } });
+        Object.keys(p.news || {}).forEach(function (k) { if (kn[k] !== p.news[k]) { kn[k] = p.news[k]; ext++; } });
         Object.keys(p.pairs).forEach(function (o) {
           var v = p.pairs[o];
           if (!km[o]) add++; else if (km[o][0] !== v[0]) chg++; else return;
           km[o] = v;
         });
-        p.changed = add + chg > 0;
+        p.changed = add + chg + ext > 0;
         notes.push('Padanan migrasi KIMAP: ' + p.n.toLocaleString('id-ID') + ' pasangan Old → New KIMAP (' + add + ' baru' + (chg ? ', ' + chg + ' diperbarui' : '') + ') — total ' + Object.keys(km).length.toLocaleString('id-ID') + ' pasangan tersimpan');
       } else if (p.type === 'mb52') {
         ds.stock = ds.stock || { plants: {} };
