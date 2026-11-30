@@ -50,6 +50,7 @@
       req: ['old kimap', ['new kimap (kode lengkap)', 'new kimap']],
       cols: {
         old: ['old kimap'], nw: ['new kimap (kode lengkap)', 'new kimap'], trunc: ['new kimap (tampilan zmb52)'],
+        alt: ['old mat. no. di zmb52 (bila berbeda)', 'old mat. no. di zmb52'],
         desc: ['deskripsi new kimap', 'deskripsi', 'material description']
       }
     }
@@ -177,23 +178,31 @@
         c.value != null ? num(r[c.value]) : null,
         c.cur != null ? str(r[c.cur]) : '',
         c.transit != null ? num(r[c.transit]) : 0,
-        OLD_RE.test(old) && old !== mat ? old : ''
+        OLD_RE.test(old) && old !== mat ? old : '', '', old
       ]);
     }
     return { type: 'mb52', plants: Object.keys(plants).sort(), rows: out, hasValue: c.value != null, deleted: deleted, hasOld: c.old != null };
   }
 
   function extractKmap(rows, hr, c) {
-    var pairs = {}, n = 0;
+    // pairs: Old KIMAP -> [New, deskripsi]; keys: Old Mat. No. di ZMB52 -> New; news: New -> deskripsi
+    var pairs = {}, keys = {}, news = {}, n = 0;
     for (var i = hr + 1; i < rows.length; i++) {
       var r = rows[i];
       if (!r) continue;
-      var old = str(r[c.old]).toUpperCase(), nw = str(r[c.nw]).toUpperCase();
-      if (!OLD_RE.test(old) || !nw || TRUNC_RE.test(nw) || nw === old) continue;
-      if (!pairs[old]) n++;
-      pairs[old] = [nw, c.desc != null ? str(r[c.desc]) : ''];
+      var nw = str(r[c.nw]).toUpperCase(), desc = c.desc != null ? str(r[c.desc]) : '';
+      if (!nw || TRUNC_RE.test(nw) || OLD_RE.test(nw)) continue;
+      news[nw] = desc;
+      // many-to-one: "I530900299; I530900306"
+      str(r[c.old]).toUpperCase().split(/[;,\s]+/).forEach(function (old) {
+        if (!OLD_RE.test(old) || old === nw) return;
+        if (!pairs[old]) n++;
+        pairs[old] = [nw, desc];
+      });
+      var alt = c.alt != null ? str(r[c.alt]).toUpperCase() : '';
+      if (alt) keys[alt] = nw;
     }
-    return { type: 'kmap', pairs: pairs, n: n };
+    return { type: 'kmap', pairs: pairs, keys: keys, news: news, n: n };
   }
 
   function extractME3N(rows, hr, c) {
