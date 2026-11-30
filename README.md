@@ -212,3 +212,8 @@ Di bawah kolom **Call RO** selalu tampil saran: `pemakaian/bulan × (cover + lea
 - Kode New KIMAP yang terpotong 9 karakter di export dilengkapi dari padanan. Bila kode lengkap belum ada, material tetap memakai Old KIMAP-nya (atau kode terpotong bertanda `…`). Solusi permanen: export ZMB52 dengan kolom Material dilebarkan.
 - Daftar Cari Material menampilkan **New KIMAP**; pencarian bisa dengan Old maupun New KIMAP; detail material menampilkan **Old KIMAP** di pojok kanan atas.
 - Stok plant lain, kontrak OA, pemakaian MB51, Analisa Material, dan Physical Check yang masih berkode lama otomatis digabung ke New KIMAP.
+- Deskripsi & satuan mengikuti **New KIMAP** (baris New KIMAP / padanan); deskripsi lama tetap bisa dicari (mis. ketik "accu" menemukan ACCUMULATOR,ZUUR).
+
+### Filter Cari Material
+- **Stock Rantau** = ada stok di Rantau **atau** pernah dipakai/keluar di Rantau (MB51) — gabungan dua filter lama. Filter bisa dikombinasikan (mis. Stock Rantau + Ada kontrak aktif).
+- Hasil pencarian: material Stock Rantau tampil paling atas; kata yang diketik langsung didahulukan daripada hasil sinonim.

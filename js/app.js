@@ -51,7 +51,7 @@
   };
 
   // Repo GitHub tempat data website disimpan (bisa diganti di Pengaturan)
-  var APP_VERSION = '20261130b'; // samakan dengan ?v= di index.html setiap rilis
+  var APP_VERSION = '20261130c'; // samakan dengan ?v= di index.html setiap rilis
   var DEFAULT_REPO = 'StackGeefer/Warehouse-SCM';
   var GH_BRANCH = 'main';
   var RECENT_MS = 15 * 60 * 1000;
@@ -65,7 +65,7 @@
       return st && st.v === Model.DEFAULT_SETTINGS.v ? st : clone(Model.DEFAULT_SETTINGS);
     })(),
     cart: Store.load('cart', { items: {}, meta: {}, groupTitles: {} }),
-    q: '', filters: { home: false, zone: false, oa: false, used: false }, limit: 60,
+    q: '', filters: { home: false, zone: false, oa: false }, limit: 60,
     oaF: { q: '', active: true, pg: '', sort: 'rel' }, roOther: {},
     oaD: { q: '', used: false, zero: false },
     drawerAll: false,
@@ -397,7 +397,7 @@
     view.innerHTML =
       '<div class="search-hero">' +
       '<div class="searchbox">' + ICON.search + '<input id="q" autocomplete="off" spellcheck="false" placeholder="Cari KIMAP atau deskripsi — contoh: flange 3&quot; 150" value="' + esc(S.q) + '"><span class="kbd">/</span></div>' +
-      '<div class="chips">' + chip('home', 'Ada stok ' + homeName()) + chip('zone', 'Ada stok Field lain (BAU)') + chip('oa', 'Ada kontrak aktif') + chip('used', 'Pernah dipakai ' + homeName()) +
+      '<div class="chips">' + chip('home', 'Stock ' + homeName()) + chip('zone', 'Ada stok Field lain (BAU)') + chip('oa', 'Ada kontrak aktif') +
       '<select class="select sm" id="agingSel" title="Klasifikasi aging — Pedoman Pengelolaan Logistik SHU A7-009"><option value="">Semua aging</option>' +
       Object.keys(AGING).map(function (k) { return '<option value="' + k + '"' + (S.aging === k ? ' selected' : '') + '>' + AGING[k][0] + '</option>'; }).join('') + '</select>' +
       '<span class="examples">Contoh: <a href="#" data-ex="flange 3&quot; 150">flange 3" 150</a><a href="#" data-ex="gate valve 2&quot; 600">gate valve 2" 600</a><a href="#" data-ex="stud bolt 5/8">stud bolt 5/8</a></span>' +
@@ -410,22 +410,26 @@
   }
 
   var searchTimer;
+  // "Stock Rantau" = ada stok di field home ATAU pernah dipakai/keluar di field home (MB51)
+  function homeRel(o) { return o.homeStock > 0 || !!o.lastUse ? 1 : 0; }
   function computeResults() {
     var pq = { raw: String(S.q || '').trim() }, f = S.filters, res = [], fuzzy = false;
     var hasQ = !!pq.raw;
     function pass(o) {
-      if (f.home && !(o.homeStock > 0)) return false;
+      if (f.home && !homeRel(o)) return false;
       if (f.zone && !(o.zoneStock > 0)) return false;
       if (f.oa && !o.bestOA) return false;
-      if (f.used && !(o.hist > 0 || o.ytd > 0)) return false;
       if (S.aging && (o.aging !== S.aging || !(o.homeStock > 0 || o.hist > 0 || o.ytd > 0))) return false;
       return true;
     }
     var R = hasQ ? Search.run(S.q, S.idx.list, pass) : null;
-    if (R) { res = R.res; fuzzy = R.fuzzy; pq = R.pq; }
-    else {
+    if (R) {
+      res = R.res; fuzzy = R.fuzzy; pq = R.pq;
+      // rekomendasi: material Stock Rantau (ada stok / pernah dipakai) tampil paling atas, urutan relevansi tetap
+      res.sort(function (a, b) { return homeRel(b.o) - homeRel(a.o); });
+    } else {
       S.idx.list.forEach(function (o) { if (pass(o)) res.push({ o: o, s: 0 }); });
-      res.sort(function (a, b) { return (b.o.hist + b.o.ytd) - (a.o.hist + a.o.ytd) || b.o.homeStock - a.o.homeStock; });
+      res.sort(function (a, b) { return homeRel(b.o) - homeRel(a.o) || (b.o.hist + b.o.ytd) - (a.o.hist + a.o.ytd) || b.o.homeStock - a.o.homeStock; });
     }
     return { res: res, fuzzy: fuzzy, pq: pq, hasQ: hasQ, syn: R ? R.syn : [], viaSyn: R ? R.viaSyn : 0 };
   }

@@ -168,13 +168,23 @@
   }
 
   // Siapkan index untuk satu material
-  function prepare(code, desc, alts) {
+  function prepare(code, desc, alts, oldDesc) {
     var toks = tokens(desc);
     var set = {};
     toks.forEach(function (t, i) {
       if (set[t] == null) set[t] = i;
       if (isAlpha(t) && t.length >= 2) { if (!vocab[t]) { vocab[t] = 0; vocabN++; } vocab[t]++; }
     });
+    // deskripsi lama (sebelum migrasi KIMAP) tetap bisa dicari, diletakkan di belakang (bukan nama barang)
+    if (oldDesc) {
+      var n0 = toks.length;
+      tokens(oldDesc).forEach(function (t, i) {
+        if (set[t] != null) return;
+        set[t] = 50 + i; toks.push(t);
+        if (isAlpha(t) && t.length >= 2) { if (!vocab[t]) { vocab[t] = 0; vocabN++; } vocab[t]++; }
+      });
+      void n0;
+    }
     // nama barang = bagian sebelum koma pertama (PCKR,MSG,7 -> PCKR);
     // gaya SAP "VALVE,BALL" -> kata benda + jenis (2 bagian pertama)
     var segs = String(desc || '').split(/[,:;]/), noun = tokens(segs[0]).length || 1;
@@ -399,7 +409,8 @@
       }
     }
     res.sort(function (a, b) {
-      return b.s - a.s || (b.o.homeStock > 0) - (a.o.homeStock > 0) || (!!b.o.bestOA) - (!!a.o.bestOA) ||
+      // kata yang diketik langsung cocok didahulukan daripada hasil sinonim
+      return (a.syn ? 1 : 0) - (b.syn ? 1 : 0) || b.s - a.s || (b.o.homeStock > 0) - (a.o.homeStock > 0) || (!!b.o.bestOA) - (!!a.o.bestOA) ||
         ((b.o.hist || 0) + (b.o.ytd || 0)) - ((a.o.hist || 0) + (a.o.ytd || 0)) || String(a.o.d).localeCompare(String(b.o.d));
     });
     return { res: res, fuzzy: fuzzy, pq: pq, syn: ex.labels, viaSyn: viaSyn };
