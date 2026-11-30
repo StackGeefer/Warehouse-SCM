@@ -58,7 +58,8 @@
       el.innerHTML = '<div class="ana-box"><div class="ana-head"><div><div class="mat-code">' + esc(m) + '</div><h2>Analisa Material</h2></div><button class="icon-btn" data-ana="close">✕</button></div><div class="ana-body"><div class="muted">Memuat detail transaksi MB51…</div></div></div>';
       try { A.det = await ctx.loadDet(); }
       catch (e) { A.det = null; el.querySelector('.ana-body').innerHTML = '<div class="card card-pad"><b>Gagal memuat detail MB51</b><div class="small muted">' + esc(e.message) + '</div></div>'; return; }
-      A.rows = ((A.det && A.det.m[m]) || []).slice().sort(function (a, b) { return a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0; });
+      var codes = S.idx && S.idx.codesOf ? S.idx.codesOf(m) : [m]; // New KIMAP + Old KIMAP
+      A.rows = codes.reduce(function (acc, c) { return acc.concat((A.det && A.det.m[c]) || []); }, []).sort(function (a, b) { return a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0; });
       A.f = emptyFilter();
       render();
     }

@@ -34,16 +34,30 @@
       }
     },
     mb52: {
-      req: ['plant', 'material', 'unrestricted'],
+      // layout lama (/BRANJANGAN) & layout ZMB52 baru (Plnt, Unrestr., BUn, Matl no., SL)
+      req: [['plant', 'plnt'], 'material', ['unrestricted', 'unrestr.']],
       cols: {
-        plant: ['plant'], material: ['material'], desc: ['material description'], qty: ['unrestricted'],
-        uom: ['base unit of measure'], sloc: ['storage location'], batch: ['batch'],
-        value: ['value unrestricted'], cur: ['currency'], transit: ['stock in transit', 'transit and transfer'], blocked: ['blocked'],
-        df: ['df stor. loc. level', 'df at storage location level', 'deletion flag', 'df stor.loc.level']
+        plant: ['plant', 'plnt'], material: ['material'], desc: ['material description'], qty: ['unrestricted', 'unrestr.'],
+        uom: ['base unit of measure', 'bun'], sloc: ['storage location', 'sloc'], batch: ['batch'],
+        value: ['value unrestricted', 'total value'], cur: ['currency', 'crcy'], transit: ['stock in transit', 'transit and transfer', 'trans./tfr'], blocked: ['blocked'],
+        df: ['df stor. loc. level', 'df at storage location level', 'deletion flag', 'df stor.loc.level', 'sl'],
+        // Old material number = Old KIMAP (setelah migrasi KIMAP)
+        old: ['matl no.', 'old material number', 'old matl number', 'old material no.', 'old kimap']
+      }
+    },
+    // Padanan migrasi KIMAP: Old KIMAP -> New KIMAP (kode lengkap)
+    kmap: {
+      req: ['old kimap', ['new kimap (kode lengkap)', 'new kimap']],
+      cols: {
+        old: ['old kimap'], nw: ['new kimap (kode lengkap)', 'new kimap'], trunc: ['new kimap (tampilan zmb52)'],
+        desc: ['deskripsi new kimap', 'deskripsi', 'material description']
       }
     }
   };
-  var ORDER = ['mb51', 'me3n', 'mb52'];
+  var ORDER = ['mb51', 'me3n', 'mb52', 'kmap'];
+  var OLD_RE = /^[A-Z]\d{9}$/;                 // format Old KIMAP, mis. K180900047
+  var TRUNC_RE = /^(\d{9}|[A-Z]\d{8})$/;       // New KIMAP terpotong 9 karakter oleh export ZMB52
+  var idLocale = false;                         // angka teks format Indonesia (1.234,5) pada file teks SAP
 
   function normHead(h) {
     return String(h == null ? '' : h).toLowerCase().replace(/\s+/g, ' ').trim();
@@ -54,7 +68,7 @@
     var heads = row.map(normHead);
     for (var i = 0; i < ORDER.length; i++) {
       var spec = SPECS[ORDER[i]];
-      var ok = spec.req.every(function (r) { return heads.indexOf(r) >= 0; });
+      var ok = spec.req.every(function (r) { return [].concat(r).some(function (x) { return heads.indexOf(x) >= 0; }); });
       if (!ok) continue;
       var map = {};
       Object.keys(spec.cols).forEach(function (k) {
@@ -80,6 +94,7 @@
     var s = String(v).trim().replace(/\s/g, '');
     var neg = false;
     if (/-$/.test(s)) { neg = true; s = s.slice(0, -1); } // format SAP "15-"
+    if (idLocale && /^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); // 4.346 = 4346
     if (/^-?[\d.]+,\d+$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
     else s = s.replace(/,/g, '');
     var n = parseFloat(s);
@@ -149,20 +164,36 @@
     for (var i = hr + 1; i < rows.length; i++) {
       var r = rows[i];
       if (!r) continue;
-      var plant = str(r[c.plant]), mat = str(r[c.material]);
+      var plant = str(r[c.plant]), mat = str(r[c.material]).toUpperCase();
       if (!plant || !mat) continue;
-      // DF stor. loc. level = X -> material sudah ditandai hapus di SAP, tidak dipakai
-      if (c.df != null && str(r[c.df])) { deleted++; continue; }
+      var qty = num(r[c.qty]);
+      // DF stor. loc. level = X -> material sudah ditandai hapus di SAP, tidak dipakai (kecuali masih ada stok)
+      if (c.df != null && str(r[c.df]) && !qty) { deleted++; continue; }
       plants[plant] = 1;
+      var old = c.old != null ? str(r[c.old]).toUpperCase() : '';
       out.push([
         plant, mat, str(r[c.desc]), str(r[c.sloc]), str(r[c.batch]),
-        num(r[c.qty]), str(r[c.uom]),
+        qty, str(r[c.uom]),
         c.value != null ? num(r[c.value]) : null,
         c.cur != null ? str(r[c.cur]) : '',
-        c.transit != null ? num(r[c.transit]) : 0
+        c.transit != null ? num(r[c.transit]) : 0,
+        OLD_RE.test(old) && old !== mat ? old : ''
       ]);
     }
-    return { type: 'mb52', plants: Object.keys(plants).sort(), rows: out, hasValue: c.value != null, deleted: deleted };
+    return { type: 'mb52', plants: Object.keys(plants).sort(), rows: out, hasValue: c.value != null, deleted: deleted, hasOld: c.old != null };
+  }
+
+  function extractKmap(rows, hr, c) {
+    var pairs = {}, n = 0;
+    for (var i = hr + 1; i < rows.length; i++) {
+      var r = rows[i];
+      if (!r) continue;
+      var old = str(r[c.old]).toUpperCase(), nw = str(r[c.nw]).toUpperCase();
+      if (!OLD_RE.test(old) || !nw || TRUNC_RE.test(nw) || nw === old) continue;
+      if (!pairs[old]) n++;
+      pairs[old] = [nw, c.desc != null ? str(r[c.desc]) : ''];
+    }
+    return { type: 'kmap', pairs: pairs, n: n };
   }
 
   function extractME3N(rows, hr, c) {
@@ -217,8 +248,37 @@
       det: { m: det, mt: mt, plants: Object.keys(dPlants).sort(), min: dmin, max: dmax, rows: nDet } };
   }
 
+  // Export SAP "Spreadsheet/Unconverted" (.xls berisi teks UTF-16 dipisah tab): dibaca langsung sebagai teks
+  // agar kode & angka format Indonesia (4.346 / 46,100) tidak salah dibaca
+  function textRows(data) {
+    var enc = data[0] === 0xFF && data[1] === 0xFE ? 'utf-16le' : data[0] === 0xFE && data[1] === 0xFF ? 'utf-16be' : null;
+    if (!enc) return null;
+    var txt = new TextDecoder(enc).decode(data).replace(/^\uFEFF/, '');
+    return txt.split(/\r?\n/).filter(function (l) { return l.replace(/\t/g, '').trim(); }).map(function (l) {
+      return l.split('\t').map(function (v) { v = v.trim(); return v === '' ? null : v; });
+    });
+  }
+  function extract(f, rows) {
+    return f.type === 'mb52' ? extractMB52(rows, f.hr, f.map)
+      : f.type === 'me3n' ? extractME3N(rows, f.hr, f.map)
+        : f.type === 'kmap' ? extractKmap(rows, f.hr, f.map)
+          : extractMB51(rows, f.hr, f.map);
+  }
+
   function parseFile(XLSX, buf, name, lastModified) {
     var data = new Uint8Array(buf);
+    var fb0 = lastModified ? new Date(lastModified).toISOString().slice(0, 10) : null;
+    var tr = textRows(data);
+    if (tr) {
+      for (var t = 0; t < Math.min(tr.length, 15); t++) {
+        var cl = classifyRow(tr[t]);
+        if (!cl) continue;
+        idLocale = true;
+        try { var res0 = extract({ type: cl.type, hr: t, map: cl.map }, tr); } finally { idLocale = false; }
+        res0.sheet = 'teks';
+        return { name: name, date: guessDate(name, fb0), parts: [res0] };
+      }
+    }
     var wb0 = XLSX.read(data, { type: 'array', sheetRows: 12 });
     var found = [];
     wb0.SheetNames.forEach(function (sn) {
@@ -229,15 +289,13 @@
       }
     });
     if (!found.length) {
-      throw new Error('Format tidak dikenali. Pastikan file berisi export SAP MB52/ZMB52, ME3N, atau MB51 dengan baris judul kolom asli.');
+      throw new Error('Format tidak dikenali. Pastikan file berisi export SAP MB52/ZMB52, ME3N, MB51, atau Padanan KIMAP (kolom Old KIMAP & New KIMAP) dengan baris judul kolom asli.');
     }
     var wb = XLSX.read(data, { type: 'array', sheets: found.map(function (f) { return f.sheet; }), dense: true });
     var fb = lastModified ? new Date(lastModified).toISOString().slice(0, 10) : null;
     var parts = found.map(function (f) {
       var rows = sheetRows(XLSX, wb.Sheets[f.sheet]);
-      var res = f.type === 'mb52' ? extractMB52(rows, f.hr, f.map)
-        : f.type === 'me3n' ? extractME3N(rows, f.hr, f.map)
-          : extractMB51(rows, f.hr, f.map);
+      var res = extract(f, rows);
       res.sheet = f.sheet;
       return res;
     });

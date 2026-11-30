@@ -204,3 +204,11 @@ Menu **Reservasi Armada** dan **Riwayat Armada** — khusus angkutan berat (Cran
 
 Di bawah kolom **Call RO** selalu tampil saran: `pemakaian/bulan × (cover + lead time) − stok`, dengan pemakaian/bulan = 60% rata-rata 3 bulan terakhir + 40% rata-rata 12 bulan (MB51 Rantau). Bila **Stok Aktual** diisi, saran memakai stok aktual. Ditampilkan juga stok cukup ±berapa bulan dan **order terakhir** (dari Riwayat Order). Arahkan kursor ke saran untuk rincian perhitungan; klik saran untuk mengisi Call RO. Cover & lead time diatur di **Pengaturan**.
 
+
+## Migrasi KIMAP (Old → New KIMAP)
+
+- Upload **file Padanan Migrasi KIMAP** (kolom *Old KIMAP* & *New KIMAP (kode lengkap)*) di halaman **Data SAP** — boleh bersamaan dengan ZMB52. Pasangan Old → New disimpan (terenkripsi) bersama data stok.
+- ZMB52 layout baru (kolom *Matl no.* = Old KIMAP, file `.xls` teks dari SAP) dibaca otomatis, termasuk angka format Indonesia (4.346 = 4346).
+- Kode New KIMAP yang terpotong 9 karakter di export dilengkapi dari padanan. Bila kode lengkap belum ada, material tetap memakai Old KIMAP-nya (atau kode terpotong bertanda `…`). Solusi permanen: export ZMB52 dengan kolom Material dilebarkan.
+- Daftar Cari Material menampilkan **New KIMAP**; pencarian bisa dengan Old maupun New KIMAP; detail material menampilkan **Old KIMAP** di pojok kanan atas.
+- Stok plant lain, kontrak OA, pemakaian MB51, Analisa Material, dan Physical Check yang masih berkode lama otomatis digabung ke New KIMAP.

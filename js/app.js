@@ -51,7 +51,7 @@
   };
 
   // Repo GitHub tempat data website disimpan (bisa diganti di Pengaturan)
-  var APP_VERSION = '20261128a'; // samakan dengan ?v= di index.html setiap rilis
+  var APP_VERSION = '20261130a'; // samakan dengan ?v= di index.html setiap rilis
   var DEFAULT_REPO = 'StackGeefer/Warehouse-SCM';
   var GH_BRANCH = 'main';
   var RECENT_MS = 15 * 60 * 1000;
@@ -510,6 +510,14 @@
   function closePop() { var p = $('#popover'); if (p) p.classList.add('hidden'); }
 
   // ================= Drawer detail material =================
+  // Old KIMAP (sebelum migrasi) di pojok kanan atas detail material
+  function oldKimapHtml(o) {
+    var old = o.old || [];
+    if (!old.length && !o.np) return '';
+    return '<div class="old-kimap" title="KIMAP sebelum migrasi — tetap bisa dicari dengan kode ini">' +
+      (old.length ? '<div class="k">Old KIMAP</div>' + old.map(function (c) { return '<div class="v mono">' + esc(c) + '</div>'; }).join('') : '') +
+      (o.np ? '<div class="k" style="margin-top:' + (old.length ? 6 : 0) + 'px">New KIMAP (awal)</div><div class="v mono">' + esc(o.np) + '…</div>' : '') + '</div>';
+  }
   function openDrawer(m) {
     var o = S.idx.mats.get(m);
     if (!o) return;
@@ -553,6 +561,7 @@
       '<div class="picks" style="margin-top:12px">' + pick('ro', o.m, it && it.ro.on, !o.oa.length) + pick('bau', o.m, it && it.bau.on, false) + pick('out', o.m, isOut(it), false) +
       '<button class="btn sm ghost" data-act="copy" data-m="' + esc(o.m) + '" title="Salin KIMAP, deskripsi & stok">Salin KIMAP</button>' +
       '<button class="btn sm primary ana-btn" data-act="analisa" data-m="' + esc(o.m) + '" title="Tabel transaksi MB51 material ini — filter movement type">Analisa Material (MB51)</button></div></div>' +
+      oldKimapHtml(o) +
       '<button class="icon-btn" data-act="close-drawer" aria-label="Tutup">' + ICON.close + '</button></div>' +
       '<div class="drawer-body">' +
       '<div class="kpis">' +
@@ -1443,7 +1452,12 @@
     var r2 = await fetch(path + '?t=' + Date.now(), { cache: 'no-store' });
     return r2.ok ? { status: 200, text: await r2.text() } : { status: r2.status };
   }
-  function pcLast(m) { return Pc ? Pc.lastOf(m) : null; }
+  function pcLast(m) {
+    if (!Pc) return null;
+    var best = null;
+    (S.idx && S.idx.codesOf ? S.idx.codesOf(m) : [m]).forEach(function (c) { var L = Pc.lastOf(c); if (L && (!best || L[0] > best[0])) best = L; });
+    return best;
+  }
   function pcBadge(o) {
     var L = pcLast(o.m);
     if (!L) return '';
@@ -1570,7 +1584,7 @@
     var owner = isOwner();
     view.innerHTML = pendingBanner() + statusCard() + (owner ? remindersCard() : '') +
       (owner
-        ? '<div class="dropzone" id="dropzone">' + ICON.upload + '<h3>Upload / update data SAP</h3><div class="muted">Tarik &amp; lepas file Excel di sini atau klik untuk memilih — boleh beberapa file sekaligus (ZMB52/MB52, ME3N, MB51). Jenis file dikenali otomatis, tanggal dibaca dari nama file (contoh hari ini <span class="mono">' + ('0' + (new Date().getMonth() + 1)).slice(-2) + '.' + ('0' + new Date().getDate()).slice(-2) + '_ZMB52.xlsx</span>).</div></div>'
+        ? '<div class="dropzone" id="dropzone">' + ICON.upload + '<h3>Upload / update data SAP</h3><div class="muted">Tarik &amp; lepas file Excel di sini atau klik untuk memilih — boleh beberapa file sekaligus (ZMB52/MB52, ME3N, MB51, Padanan Migrasi KIMAP). Jenis file dikenali otomatis, tanggal dibaca dari nama file (contoh hari ini <span class="mono">' + ('0' + (new Date().getMonth() + 1)).slice(-2) + '.' + ('0' + new Date().getDate()).slice(-2) + '_ZMB52.xlsx</span>).</div></div>'
         : '<div class="card card-pad muted">Hanya <b>Owner</b> yang dapat meng-upload data SAP. Di bawah ini versi data yang sedang dipakai website.</div>') +
       (S.lastLog ? '<div class="log" style="margin-top:14px">' + esc(S.lastLog) + '</div>' : '') +
       '<div class="ds-grid" style="margin-top:18px">' + Vault.TYPES.map(versionsCard).join('') + '</div>' +
@@ -1946,7 +1960,9 @@
         }
       }
       if (!parsed.length) { S.lastLog = log.join('\n'); return; }
-      parsed.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+      // padanan KIMAP diproses lebih dulu agar ZMB52 di upload yang sama langsung memakai New KIMAP lengkap
+      var isKm = function (p) { return p.parts.some(function (pt) { return pt.type === 'kmap'; }) ? 0 : 1; };
+      parsed.sort(function (a, b) { return isKm(a) - isKm(b) || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0); });
       var ds = clone(S.ds), touched = {};
       // detail transaksi MB51 versi aktif ikut digabung (untuk Analisa Material)
       if (parsed.some(function (p) { return p.parts.some(function (pt) { return pt.type === 'mb51'; }); })) {
@@ -1957,7 +1973,7 @@
         log.push('✓ ' + p.name + ' (tanggal data ' + p.date + ')\n   ' + notes.join('\n   '));
         p.parts.forEach(function (pt) {
           if (pt.changed === false) { log.push('   ↳ tidak ada perubahan stok → tidak dibuat versi baru'); return; }
-          var t = pt.type === 'me3n' ? 'oa' : pt.type === 'mb52' ? 'stock' : 'mb51';
+          var t = pt.type === 'me3n' ? 'oa' : pt.type === 'mb52' || pt.type === 'kmap' ? 'stock' : 'mb51';
           var x = touched[t] || (touched[t] = { date: p.date, files: [] });
           if (p.date > x.date) x.date = p.date;
           if (x.files.indexOf(p.name) < 0) x.files.push(p.name);

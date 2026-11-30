@@ -168,7 +168,7 @@
   }
 
   // Siapkan index untuk satu material
-  function prepare(code, desc) {
+  function prepare(code, desc, alts) {
     var toks = tokens(desc);
     var set = {};
     toks.forEach(function (t, i) {
@@ -180,7 +180,9 @@
     var segs = String(desc || '').split(/[,:;]/), noun = tokens(segs[0]).length || 1;
     if (noun === 1 && segs.length > 1 && /[A-Z]/i.test(segs[1]) && !/\d/.test(segs[1])) noun += tokens(segs[1]).length;
     noun = Math.min(4, noun);
-    return { toks: toks, set: set, noun: noun, code: String(code).toUpperCase() };
+    var ix = { toks: toks, set: set, noun: noun, code: String(code).toUpperCase() };
+    if (alts && alts.length) ix.alts = alts.map(function (a) { return String(a).toUpperCase(); }); // Old KIMAP
+    return ix;
   }
 
   function parseQuery(q) {
@@ -207,7 +209,7 @@
         if (ix.toks[i].indexOf(qt) === 0) return { s: 2, at: i };
       }
     }
-    if (qt.length >= 4 && ix.code.indexOf(qt) >= 0) return { s: 2, at: 99 };
+    if (qt.length >= 4 && (ix.code.indexOf(qt) >= 0 || (ix.alts && ix.alts.some(function (a) { return a.indexOf(qt) >= 0; })))) return { s: 2, at: 99 };
     return null;
   }
   function matchTok(qt, ix, pq) {
@@ -229,6 +231,10 @@
       if (ix.code === pq.raw) return { s: 1000, missed: 0 };
       if (ix.code.indexOf(pq.raw) === 0) return { s: 500, missed: 0 };
       if (ix.code.indexOf(pq.raw) >= 0) return { s: 300, missed: 0 };
+      if (ix.alts) for (var x = 0; x < ix.alts.length; x++) {
+        if (ix.alts[x] === pq.raw) return { s: 950, missed: 0 };
+        if (ix.alts[x].indexOf(pq.raw) === 0) return { s: 450, missed: 0 };
+      }
     }
     for (var i = 0; i < pq.hard.length; i++) {
       var qt = pq.hard[i], m = matchTok(qt, ix, pq);
