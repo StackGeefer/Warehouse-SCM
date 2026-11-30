@@ -251,11 +251,20 @@
       var key = alias[code] || code;
       var o = mats.get(key);
       if (!o) {
-        o = { m: key, d: '', u: '', st: {}, stv: {}, rows: [], oa: [], use: {}, oldSet: {} };
+        o = { m: key, d: '', u: '', st: {}, stv: {}, rows: [], oa: [], use: {}, oldSet: {}, oldD: {}, dr: -1 };
         mats.set(key, o);
       }
       if (key !== code) o.oldSet[code] = 1;
       return o;
+    }
+    // Deskripsi & satuan: New KIMAP diutamakan. Peringkat: baris New KIMAP plant home (3) > deskripsi di padanan (2,5)
+    // > baris New KIMAP plant lain (2) > baris Old KIMAP plant home (1) > Old KIMAP plant lain (0).
+    // Deskripsi lama tetap bisa dicari (oldD).
+    function setDesc(o, code, d, u, home) {
+      if (!d) return;
+      var native = (alias[code] || code) === code, r = (native ? 2 : 0) + (home ? 1 : 0);
+      if (!native) o.oldD[d] = 1;
+      if (r > o.dr) { o.d = d; o.u = u || o.u; o.dr = r; } else if (!o.u && u) o.u = u;
     }
     var plantsAll = {}, plantDates = {};
     var home = settings.fields.filter(function (f) { return f.home; })[0] || settings.fields[0];
@@ -273,7 +282,7 @@
           if (r[10] && r[10] !== o.m) o.oldSet[r[10]] = 1;
           if (r[11]) o.np = r[11];
           // deskripsi mengikuti MB52 (utamakan plant home)
-          if (!o.d || homePlants.indexOf(pl) >= 0) { o.d = r[2] || o.d; o.u = r[6] || o.u; }
+          setDesc(o, r[1], r[2], r[6], homePlants.indexOf(pl) >= 0);
           o.st[pl] = (o.st[pl] || 0) + r[5];
           if (r[7] != null) o.stv[pl] = (o.stv[pl] || 0) + r[7];
           o.rows.push({ plant: pl, sloc: r[3], batch: r[4], qty: r[5], uom: r[6], value: r[7], cur: r[8], transit: r[9] });
@@ -281,11 +290,21 @@
       });
     }
 
+    // deskripsi New KIMAP dari padanan (bila belum ada baris New KIMAP di plant home)
+    if (ds.stock) {
+      var knew = ds.stock.knew || {};
+      Object.keys(km).forEach(function (old) { if (!knew[km[old][0]]) knew[km[old][0]] = km[old][1]; });
+      Object.keys(knew).forEach(function (c) {
+        var o = mats.get(c);
+        if (o && knew[c] && o.dr < 2.5) { if (o.d && o.d !== knew[c]) o.oldD[o.d] = 1; o.d = knew[c]; o.dr = 2.5; }
+      });
+    }
     var oaMap = new Map();
     if (ds.oa) {
       ds.oa.rows.forEach(function (l) {
         var o = mat(l.m);
-        if (!o.d) { o.d = l.d; o.u = l.u; }
+        if (alias[l.m]) { if (l.d) o.oldD[l.d] = 1; if (!o.d) { o.d = l.d; o.u = l.u; } }
+        else if (!o.d) { o.d = l.d; o.u = l.u; }
         var line = Object.assign({ key: l.po + '/' + l.item, active: !l.ve || l.ve >= today }, l);
         line.pgRank = pgRank(l.pg); line.main = line.pgRank < 99;
         o.oa.push(line);
@@ -308,6 +327,7 @@
       Object.keys(ds.mb51.agg).forEach(function (m) {
         var a = ds.mb51.agg[m];
         var o = mat(m);
+        if (alias[m] && a.d) o.oldD[a.d] = 1;
         if (!o.d) { o.d = a.d; o.u = a.u; }
         if (!o.useSrc) { o.use = a.p; o.useSrc = 1; return; }
         // gabungan pemakaian Old KIMAP + New KIMAP (salinan, data asli tidak diubah)
@@ -348,8 +368,10 @@
     var list = [];
     root.Search.beginIndex();
     mats.forEach(function (o) {
-      o.old = Object.keys(o.oldSet).sort(); delete o.oldSet; delete o.useSrc;
-      o.ix = root.Search.prepare(o.m, o.d, o.np ? o.old.concat([o.np]) : o.old);
+      o.old = Object.keys(o.oldSet).sort(); delete o.oldSet; delete o.useSrc; delete o.dr;
+      delete o.oldD[o.d];
+      o.oldDesc = Object.keys(o.oldD); delete o.oldD;
+      o.ix = root.Search.prepare(o.m, o.d, o.np ? o.old.concat([o.np]) : o.old, o.oldDesc.join(' '));
       // stok per field
       o.fs = settings.fields.map(function (f) {
         var q = 0, has = false;
