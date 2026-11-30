@@ -150,9 +150,11 @@
     function lastOut(m) {
       var y = String(curYear()), hp = {};
       ((S.idx && S.idx.homePlants) || []).forEach(function (p) { hp[p] = 1; });
-      if (P.det && P.det.m && P.det.m[m]) {
+      var codes = S.idx && S.idx.codesOf ? S.idx.codesOf(m) : [m], dr = [];
+      if (P.det && P.det.m) codes.forEach(function (c) { if (P.det.m[c]) dr = dr.concat(P.det.m[c]); });
+      if (dr.length) {
         var best = null, q = 0;
-        P.det.m[m].forEach(function (r) {
+        dr.forEach(function (r) {
           if (!hp[r[1]] || r[4] >= 0 || String(r[0]).slice(0, 4) !== y) return;
           if (!best || r[0] > best) { best = r[0]; q = r[4]; } else if (r[0] === best) q += r[4];
         });

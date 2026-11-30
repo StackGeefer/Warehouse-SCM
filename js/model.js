@@ -68,11 +68,59 @@
   // dan bisa membuat jumlah material membengkak (export SAP tanpa "No zero stock lines").
   function keepStockRow(r, homePlants) { return r[5] !== 0 || homePlants.indexOf(r[0]) >= 0; }
 
+  // ---------- Migrasi KIMAP (Old KIMAP -> New KIMAP) ----------
+  var TRUNC_RE = /^(\d{9}|[A-Z]\d{8})$/;
+  var OLD_RE = /^[A-Z]\d{9}$/;
+  function kmapOf(ds) { return (ds && ds.stock && ds.stock.kmap) || {}; }
+  // Kode material di export ZMB52 baru terpotong 9 karakter (890588450900 -> 890588450).
+  // Kode lengkap dicari dari padanan Old KIMAP (kolom Matl no.); bila belum diketahui, material tetap
+  // memakai Old KIMAP-nya (atau kode terpotong + penanda) agar tidak tercampur dengan material lain.
+  function resolveStockCodes(ds, p, notes) {
+    var km = ds.stock.kmap || (ds.stock.kmap = {}), learned = 0;
+    // pasangan dari baris berkode lengkap (export dengan kolom Material penuh)
+    p.rows.forEach(function (r) {
+      var old = r[10];
+      if (!old || TRUNC_RE.test(r[1]) || OLD_RE.test(r[1])) return;
+      if (!km[old] || km[old][0] !== r[1]) { km[old] = [r[1], r[2]]; learned++; }
+    });
+    var full = 0, keepOld = 0, unk = {}, unkRows = 0, descs = {};
+    p.rows.forEach(function (r) {
+      if (!TRUNC_RE.test(r[1])) return;
+      var t = r[1], cand = r[10] && km[r[10]] && km[r[10]][0];
+      if (cand && cand.indexOf(t) === 0) { r[1] = cand; full++; return; }
+      r[11] = t; // awalan New KIMAP (kode lengkap belum diketahui)
+      if (r[10]) { r[1] = r[10]; keepOld++; return; }
+      (descs[t] = descs[t] || {})[r[2]] = 1; unk[t] = 1; unkRows++;
+    });
+    // tanpa Old KIMAP: kode terpotong + penanda; bila satu awalan dipakai beberapa material, dibedakan per deskripsi
+    p.rows.forEach(function (r) {
+      if (!r[11] || r[10] || r[1] !== r[11]) return;
+      var ds2 = Object.keys(descs[r[11]]).sort();
+      r[1] = r[11] + '…' + (ds2.length > 1 ? String.fromCharCode(65 + ds2.indexOf(r[2]) % 26) : '');
+    });
+    if (learned) notes.push(learned.toLocaleString('id-ID') + ' pasangan Old KIMAP → New KIMAP dibaca dari file ini');
+    if (full) notes.push('Migrasi KIMAP: ' + full.toLocaleString('id-ID') + ' baris New KIMAP (terpotong 9 karakter di export) dilengkapi dari padanan');
+    if (keepOld || unkRows) notes.push('⚠ ' + (keepOld + unkRows).toLocaleString('id-ID') + ' baris New KIMAP hanya tampil 9 karakter di export & kode lengkapnya belum ada di padanan — ' +
+      (keepOld ? keepOld + ' baris ditampilkan dengan Old KIMAP-nya' : '') + (keepOld && unkRows ? ', ' : '') + (unkRows ? unkRows + ' baris (tanpa Old KIMAP) dengan kode terpotong bertanda …' : '') +
+      '. Agar lengkap: export ulang ZMB52 dengan kolom Material dilebarkan (kode 12 karakter) atau upload file padanan terbaru.');
+  }
+
   function ingest(ds, parsed, settings) {
     var notes = [], homePlants = homePlantsOf(settings), activePlants = activePlantsOf(settings);
     parsed.parts.forEach(function (p) {
-      if (p.type === 'mb52') {
+      if (p.type === 'kmap') {
         ds.stock = ds.stock || { plants: {} };
+        var km = ds.stock.kmap || (ds.stock.kmap = {}), add = 0, chg = 0;
+        Object.keys(p.pairs).forEach(function (o) {
+          var v = p.pairs[o];
+          if (!km[o]) add++; else if (km[o][0] !== v[0]) chg++; else return;
+          km[o] = v;
+        });
+        p.changed = add + chg > 0;
+        notes.push('Padanan migrasi KIMAP: ' + p.n.toLocaleString('id-ID') + ' pasangan Old → New KIMAP (' + add + ' baru' + (chg ? ', ' + chg + ' diperbarui' : '') + ') — total ' + Object.keys(km).length.toLocaleString('id-ID') + ' pasangan tersimpan');
+      } else if (p.type === 'mb52') {
+        ds.stock = ds.stock || { plants: {} };
+        if (p.hasOld) resolveStockCodes(ds, p, notes);
         var byPlant = {}, zero = 0, inactive = {};
         p.rows.forEach(function (r) {
           if (!activePlants[r[0]]) { inactive[r[0]] = (inactive[r[0]] || 0) + 1; return; }
@@ -178,12 +226,17 @@
   function build(ds, settings) {
     var today = todayStr();
     var mats = new Map();
+    // Old KIMAP -> New KIMAP: stok plant lain, kontrak & pemakaian berkode lama digabung ke New KIMAP
+    var km = kmapOf(ds), alias = {};
+    Object.keys(km).forEach(function (o) { alias[o] = km[o][0]; });
     function mat(code) {
-      var o = mats.get(code);
+      var key = alias[code] || code;
+      var o = mats.get(key);
       if (!o) {
-        o = { m: code, d: '', u: '', st: {}, stv: {}, rows: [], oa: [], use: {} };
-        mats.set(code, o);
+        o = { m: key, d: '', u: '', st: {}, stv: {}, rows: [], oa: [], use: {}, oldSet: {} };
+        mats.set(key, o);
       }
+      if (key !== code) o.oldSet[code] = 1;
       return o;
     }
     var plantsAll = {}, plantDates = {};
@@ -199,6 +252,8 @@
         P.rows.forEach(function (r) {
           if (!keepStockRow(r, homePlants)) return;
           var o = mat(r[1]);
+          if (r[10] && r[10] !== o.m) o.oldSet[r[10]] = 1;
+          if (r[11]) o.np = r[11];
           // deskripsi mengikuti MB52 (utamakan plant home)
           if (!o.d || homePlants.indexOf(pl) >= 0) { o.d = r[2] || o.d; o.u = r[6] || o.u; }
           o.st[pl] = (o.st[pl] || 0) + r[5];
@@ -236,7 +291,16 @@
         var a = ds.mb51.agg[m];
         var o = mat(m);
         if (!o.d) { o.d = a.d; o.u = a.u; }
-        o.use = a.p;
+        if (!o.useSrc) { o.use = a.p; o.useSrc = 1; return; }
+        // gabungan pemakaian Old KIMAP + New KIMAP (salinan, data asli tidak diubah)
+        var u = {};
+        [o.use, a.p].forEach(function (src) {
+          Object.keys(src).forEach(function (pl) {
+            var d = u[pl] || (u[pl] = {});
+            Object.keys(src[pl]).forEach(function (k) { d[k] = (d[k] || 0) + src[pl][k]; });
+          });
+        });
+        o.use = u;
       });
     }
 
@@ -266,7 +330,8 @@
     var list = [];
     root.Search.beginIndex();
     mats.forEach(function (o) {
-      o.ix = root.Search.prepare(o.m, o.d);
+      o.old = Object.keys(o.oldSet).sort(); delete o.oldSet; delete o.useSrc;
+      o.ix = root.Search.prepare(o.m, o.d, o.np ? o.old.concat([o.np]) : o.old);
       // stok per field
       o.fs = settings.fields.map(function (f) {
         var q = 0, has = false;
@@ -315,7 +380,11 @@
       list.push(o);
     });
 
+    // cari dengan Old KIMAP juga menemukan materialnya (New KIMAP)
+    mats.get = function (code) { return Map.prototype.get.call(this, code) || (alias[code] ? Map.prototype.get.call(this, alias[code]) : undefined); };
     return {
+      alias: alias,
+      codesOf: function (m) { var o = mats.get(m); return o ? [o.m].concat(o.old || []) : [m]; },
       mats: mats, list: list, oaMap: oaMap, plantsAll: Object.keys(plantsAll).sort(), plantDates: plantDates,
       home: home, homePlants: homePlants, homeDate: homePlants.map(function (p) { return plantDates[p]; }).filter(Boolean).sort().pop() || null,
       dataYear: dataYear, histYear: histYear, last12: last12, mb51Max: mb51Max, today: today,
