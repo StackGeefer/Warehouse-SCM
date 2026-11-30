@@ -368,6 +368,11 @@
     var list = [];
     root.Search.beginIndex();
     mats.forEach(function (o) {
+      // teks rusak encoding (data lama yang sudah tersimpan)
+      if (root.Parser && root.Parser.fixText) {
+        o.d = root.Parser.fixText(o.d);
+        Object.keys(o.oldD).forEach(function (k) { var f = root.Parser.fixText(k); if (f !== k) { delete o.oldD[k]; o.oldD[f] = 1; } });
+      }
       o.old = Object.keys(o.oldSet).sort(); delete o.oldSet; delete o.useSrc; delete o.dr;
       delete o.oldD[o.d];
       o.oldDesc = Object.keys(o.oldD); delete o.oldD;
