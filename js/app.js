@@ -51,7 +51,7 @@
   };
 
   // Repo GitHub tempat data website disimpan (bisa diganti di Pengaturan)
-  var APP_VERSION = '20261130d'; // samakan dengan ?v= di index.html setiap rilis
+  var APP_VERSION = '20261130e'; // samakan dengan ?v= di index.html setiap rilis
   var DEFAULT_REPO = 'StackGeefer/Warehouse-SCM';
   var GH_BRANCH = 'main';
   var RECENT_MS = 15 * 60 * 1000;
@@ -625,7 +625,7 @@
     if (!h.length) return '';
     return '<div><h4 class="section-title">Riwayat order material ini</h4><div class="table-wrap"><table class="grid"><thead><tr><th>Tanggal</th><th>Order</th><th>Jenis</th><th class="num">Qty</th><th>Keterangan</th></tr></thead><tbody>' +
       h.slice(0, 10).map(function (x) {
-        return '<tr><td class="small">' + fmtDateTime(x.r.createdAt) + '</td><td class="mono small"><a href="#/riwayat">' + esc(x.r.id) + '</a></td><td><span class="badge ' + (x.kind === 'RO' ? 'ro' : 'bau') + '">' + x.kind + '</span></td><td class="num">' + fmtQ(x.qty) + '</td><td class="small">' + esc(x.info) + ' · ' + esc(x.r.status) + '</td></tr>';
+        return '<tr><td class="small">' + fmtDateTime(x.r.createdAt) + '</td><td class="mono small"><a href="#/riwayat">' + esc(x.r.id) + '</a></td><td><span class="badge ' + (x.kind === 'RO' ? 'ro' : 'bau') + '">' + x.kind + '</span></td><td class="num">' + fmtQ(x.qty) + '</td><td class="small">' + esc(x.info) + ' · ' + esc(statusOf(x.r)) + '</td></tr>';
       }).join('') + '</tbody></table></div></div>';
   }
   function closeDrawer() {
@@ -1057,6 +1057,12 @@
 
   // ================= Halaman: Riwayat Order =================
   var ORDER_STATUS = ['Dikirim ke MIM', 'Diproses MIM', 'Selesai', 'Dibatalkan'];
+  // Order yang hanya berisi BAU (transfer antar Field) diproses lewat PO STO, bukan MIM
+  var BAU_STATUS = ['Routing PO STO', 'PO STO Approved', 'Selesai', 'Dibatalkan'];
+  var BAU_FROM_MIM = { 'Dikirim ke MIM': 'Routing PO STO', 'Diproses MIM': 'PO STO Approved' };
+  function isBauOrder(rec) { var c = orderCounts(rec); return c.ro === 0 && c.bau > 0; }
+  function statusList(rec) { return isBauOrder(rec) ? BAU_STATUS : ORDER_STATUS; }
+  function statusOf(rec) { return isBauOrder(rec) ? (BAU_FROM_MIM[rec.status] || rec.status) : rec.status; }
   function allOrders() {
     var local = (Store.load('localOrders', []) || []).map(function (o) { return Object.assign({ local: true }, o); });
     return (S.orders || []).concat(local).sort(function (a, b) { return b.createdAt < a.createdAt ? -1 : 1; });
@@ -1079,7 +1085,7 @@
     var rec = {
       id: 'CO-' + Date.now().toString(36).toUpperCase(), createdAt: new Date().toISOString(), by: S.user.name,
       title: co.title, month: co.meta.month, year: co.meta.year, homeName: co.homeName, homeDate: co.homeDate, histYear: co.histYear,
-      status: ORDER_STATUS[0],
+      status: co.roGroups.some(function (g) { return g.items.length; }) || !co.bauGroups.some(function (g) { return g.items.length; }) ? ORDER_STATUS[0] : BAU_STATUS[0],
       roGroups: co.roGroups.map(function (g) {
         return { po: g.po, letter: g.letter, title: g.title, items: g.items.map(function (x) {
           return { m: x.m, d: x.d, u: x.u, stock: x.stock, actual: x.actual, hist: x.hist, qty: x.qty, price: x.price, cur: x.cur, oa: x.oa, oaMat: x.oaMat, note: x.note };
@@ -1102,7 +1108,7 @@
   function renderOrders() {
     var list = allOrders(), q = (S.ordQ || '').trim().toUpperCase(), stF = S.ordStatus || '';
     var shown = list.filter(function (r) {
-      if (stF && r.status !== stF) return false;
+      if (stF && statusOf(r) !== stF) return false;
       if (!q) return true;
       var hay = [r.id, r.title, r.by, BULAN[r.month], r.year].join(' ');
       r.roGroups.forEach(function (g) { g.items.forEach(function (x) { hay += ' ' + x.m + ' ' + x.d + ' ' + x.oa; }); });
@@ -1118,8 +1124,8 @@
     var cards = shown.map(function (r) {
       var c = orderCounts(r), t = orderTotals(r), open = S.ordOpen === r.id;
       var statusCtl = isOwner() && !r.local
-        ? '<select class="select sm" data-ordstatus="' + esc(r.id) + '">' + ORDER_STATUS.map(function (s) { return '<option' + (s === r.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>'
-        : '<span class="badge ' + (r.status === 'Selesai' ? 'ok' : r.status === 'Dibatalkan' ? 'bad' : 'ro') + '">' + esc(r.status) + '</span>';
+        ? '<select class="select sm" data-ordstatus="' + esc(r.id) + '">' + statusList(r).map(function (s) { return '<option' + (s === statusOf(r) ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>'
+        : '<span class="badge ' + (r.status === 'Selesai' ? 'ok' : r.status === 'Dibatalkan' ? 'bad' : isBauOrder(r) ? 'bau' : 'ro') + '">' + esc(statusOf(r)) + '</span>';
       var detail = '';
       if (open) {
         var rows = [];
@@ -1155,7 +1161,7 @@
       '<div class="kpi"><div class="k">Order bulan ini</div><div class="v">' + nMonth + '</div></div>' +
       '<div class="kpi"><div class="k">Nilai RO ' + yr + '</div><div class="v">' + fmtBig(sumYear) + '</div></div></div>' +
       '<div class="card card-pad toolbar" style="margin-bottom:14px"><input class="input" id="ordQ" style="flex:1;min-width:220px" placeholder="Cari nomor order, KIMAP, material, OA…" value="' + esc(S.ordQ || '') + '">' +
-      '<select class="select" id="ordStatus"><option value="">Semua status</option>' + ORDER_STATUS.map(function (s) { return '<option' + (s === stF ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></div>' +
+      '<select class="select" id="ordStatus"><option value="">Semua status</option>' + ORDER_STATUS.slice(0, 2).concat(BAU_STATUS.slice(0, 2), ['Selesai', 'Dibatalkan']).map(function (s) { return '<option' + (s === stF ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></div>' +
       (cards || '<div class="card empty"><div class="ico">' + ICON.list + '</div><h3>Belum ada riwayat</h3><p>Setiap kali Anda klik <b>Export Excel</b> di halaman Call Order, order otomatis tercatat di sini lengkap dengan tanggalnya.</p><a class="btn primary" href="#/call-order">Buka Call Order</a></div>');
   }
   function materialHistory(m) {
