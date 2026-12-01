@@ -27,7 +27,7 @@
 
   root.PcModule = function (ctx) {
     var S = ctx.S, esc = ctx.esc, toast = ctx.toast, loading = ctx.loading;
-    var P = S.pc = { idx: null, cur: null, qid: null, filt: 'Semua', q: '', queue: {}, saving: false, timer: null, err: null, savedAt: null, det: null, base: null, etag: null, etagIdx: null, txt: null, poll: null, tick: 0 };
+    var P = S.pc = { fotos: {}, fload: {}, fbusy: {}, idx: null, cur: null, qid: null, filt: 'Semua', q: '', queue: {}, saving: false, timer: null, err: null, savedAt: null, det: null, base: null, etag: null, etagIdx: null, txt: null, poll: null, tick: 0 };
 
     // ---------- util ----------
     function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -316,7 +316,7 @@
         (ed ? '<div class="pc-legend small muted">Kondisi: ' + Object.keys(KOND).map(function (l) { return '<b>' + l + '</b> ' + KOND[l]; }).join(' · ') + '</div>' : '') +
         '</div>' +
         '<div class="card pc-card" style="margin-top:14px"><div class="table-wrap tall pc-wrap"><table class="grid pc-table' + (ed ? ' pc-ed' : '') + (sap ? ' pc-sapv' : '') + '"><thead><tr><th class="c">No</th><th>Material</th>' +
-        (sap ? '<th class="num">Qty SAP</th>' : '') + '<th class="num">Qty Aktual *</th><th>Kondisi *</th><th>Storage Bin</th><th>Keterangan</th>' + (sap ? '<th class="num">Selisih</th>' : '') + '<th>Diisi</th></tr></thead>' +
+        (sap ? '<th class="num">Qty SAP</th>' : '') + '<th class="num">Qty Aktual *</th><th>Kondisi *</th><th>Storage Bin</th><th>Keterangan</th><th class="c">Foto</th>' + (sap ? '<th class="num">Selisih</th>' : '') + '<th>Diisi</th></tr></thead>' +
         '<tbody id="pcBody">' + rowsHtml() + '</tbody></table></div></div>';
       bindCheck();
     }
@@ -347,6 +347,122 @@
         return '<button type="button" class="pc-kb' + (k === l ? ' on' : '') + '" data-pck="' + esc(x.m) + '" data-v="' + l + '"' + (zero ? ' disabled' : '') + ' title="' + l + ' — ' + esc(KONDL[l]) + '" aria-pressed="' + (k === l) + '">' + l + '<small>' + KSHORT[l] + '</small></button>';
       }).join('') + '</div>' + (zero ? '<div class="pc-k-note">Qty 0 — kondisi dikosongkan</div>' : '');
     }
+    // ---------- Foto material (opsional) ----------
+    // 1 foto per KIMAP, dikompres di HP sebelum dikirim (±50–120 KB) & disimpan terenkripsi, satu file per foto.
+    // Terkunci bila Qty Aktual kosong / 0 — terbuka lagi setelah diisi > 0.
+    function fotoPath(id, m, stamp) { return 'data/pcf/' + id + '/' + String(m).replace(/[^A-Z0-9_-]/gi, '_') + '_' + stamp + '.js'; }
+    function fotoHtml(x, ed) {
+      var busy = P.fbusy[x.m], q = val(x, 'q'), open = q != null && q > 0;
+      if (busy) return '<span class="pc-f-busy">' + esc(busy) + '</span>';
+      if (x.f) {
+        var path = fotoPath(P.cur.id, x.m, x.f), src = P.fotos[path];
+        if (!src) loadFoto(path, x.m);
+        return '<div class="pc-foto">' + (src ? '<img src="' + src + '" alt="Foto ' + esc(x.m) + '" data-pcfv="' + esc(x.m) + '" title="Klik untuk memperbesar">' : '<span class="pc-f-load">📷 memuat…</span>') +
+          (ed ? '<button type="button" class="icon-btn pc-f-del" data-pcfd="' + esc(x.m) + '" title="Hapus foto">✕</button>' : '') + '</div>' +
+          (ed && open ? '<label class="pc-f-re">ganti foto<input type="file" accept="image/*" data-pcfoto="' + esc(x.m) + '" hidden></label>' : '');
+      }
+      if (!ed) return '<span class="muted">—</span>';
+      if (!open) return '<span class="btn sm pc-f-btn pc-f-lock" title="Isi Qty Aktual lebih dari 0 untuk menambah foto">🔒 Foto</span>';
+      return '<label class="btn sm pc-f-btn" title="Ambil foto / pilih dari galeri (opsional)">📷 Foto<input type="file" accept="image/*" data-pcfoto="' + esc(x.m) + '" hidden></label>';
+    }
+    function setFotoCell(m) { var x = findItem(m); if (x) refreshRow(x); }
+    async function loadFoto(path, m) {
+      if (P.fload[path]) return;
+      P.fload[path] = 1;
+      try {
+        var src = root.Store ? await root.Store.get('pcf:' + path).catch(function () { return null; }) : null;
+        if (!src) {
+          var text = null;
+          // file foto tidak pernah berubah (nama file memuat cap waktu) -> boleh dari cache browser
+          var r = await fetch(path, { cache: 'force-cache' }).catch(function () { return null; });
+          if (r && r.ok) text = await r.text();
+          else if (ctx.hasToken()) text = await pass().readText(path); // baru diunggah, website belum tayang
+          var d = text ? await ctx.decryptText(text) : null;
+          src = d && d.img;
+          if (src && root.Store) root.Store.set('pcf:' + path, src).catch(function () {});
+        }
+        if (src) { P.fotos[path] = src; setFotoCell(m); }
+      } catch (e) { /* abaikan — dicoba lagi saat tampil ulang */ }
+      finally { if (!P.fotos[path]) setTimeout(function () { delete P.fload[path]; }, 20000); }
+    }
+    function compressFoto(file) {
+      return new Promise(function (res, rej) {
+        var url = URL.createObjectURL(file), im = new Image();
+        im.onload = function () {
+          URL.revokeObjectURL(url);
+          // sisi terpanjang 900 px, JPEG 0,6; bila masih besar diperkecil lagi
+          var tries = [[900, 0.6], [760, 0.5], [640, 0.42]], out = null;
+          for (var i = 0; i < tries.length; i++) {
+            var k = Math.min(1, tries[i][0] / Math.max(im.naturalWidth, im.naturalHeight)), cv = document.createElement('canvas');
+            cv.width = Math.round(im.naturalWidth * k); cv.height = Math.round(im.naturalHeight * k);
+            var g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(im, 0, 0, cv.width, cv.height);
+            out = cv.toDataURL('image/jpeg', tries[i][1]);
+            if (out.length <= 160000) break;
+          }
+          res(out);
+        };
+        im.onerror = function () { URL.revokeObjectURL(url); rej(new Error('File bukan gambar')); };
+        im.src = url;
+      });
+    }
+    async function uploadFoto(m, file) {
+      var x = findItem(m), id = P.cur && P.cur.id;
+      if (!x || !editable()) return;
+      if (!(val(x, 'q') > 0)) { toast('Isi Qty Aktual lebih dari 0 dulu untuk menambah foto', true); return; }
+      P.fbusy[m] = 'Mengompres…'; setFotoCell(m);
+      try {
+        var img = await compressFoto(file), stamp = Date.now().toString(36), path = fotoPath(id, m, stamp), old = x.f ? fotoPath(id, m, x.f) : null;
+        P.fbusy[m] = 'Mengunggah ' + Math.round(img.length * 0.75 / 1024) + ' KB…'; setFotoCell(m);
+        var specs = [
+          { path: path, varName: 'MW_PCF', note: 'Foto Physical Check', mutate: function () { return { m: m, img: img, by: me(), at: new Date().toISOString() }; } },
+          { path: itemsPath(id), varName: 'MW_PCI', note: 'Physical Check ' + id, mutate: function (cur) {
+            if (!cur) throw new Error('Physical Check sudah dihapus');
+            cur.items.forEach(function (it) { if (it.m === m) it.f = stamp; });
+            return cur;
+          } }
+        ];
+        if (old) specs.push({ path: old, del: true });
+        var out = await pass().atomicMulti(specs, 'Physical Check: foto ' + m + ' "' + P.cur.meta.title + '" (' + me() + ')');
+        P.fotos[path] = img;
+        if (root.Store) root.Store.set('pcf:' + path, img).catch(function () {});
+        if (P.cur && P.cur.id === id) {
+          var fresh = out[itemsPath(id)];
+          if (fresh) mergeRemote(fresh.items); else x.f = stamp;
+        }
+        toast('Foto ' + m + ' tersimpan');
+      } catch (e) { toast('Foto gagal disimpan: ' + e.message, true); }
+      finally { delete P.fbusy[m]; setFotoCell(m); }
+    }
+    async function deleteFoto(m) {
+      var x = findItem(m), id = P.cur && P.cur.id;
+      if (!x || !x.f || !editable()) return;
+      if (!confirm('Hapus foto ' + m + '?')) return;
+      var path = fotoPath(id, m, x.f), stamp = x.f;
+      P.fbusy[m] = 'Menghapus…'; setFotoCell(m);
+      try {
+        var out = await pass().atomicMulti([
+          { path: path, del: true },
+          { path: itemsPath(id), varName: 'MW_PCI', note: 'Physical Check ' + id, mutate: function (cur) {
+            if (!cur) throw new Error('Physical Check sudah dihapus');
+            cur.items.forEach(function (it) { if (it.m === m && it.f === stamp) delete it.f; });
+            return cur;
+          } }
+        ], 'Physical Check: hapus foto ' + m + ' (' + me() + ')');
+        delete P.fotos[path];
+        if (P.cur && P.cur.id === id && out[itemsPath(id)]) mergeRemote(out[itemsPath(id)].items);
+      } catch (e) { toast('Gagal menghapus foto: ' + e.message, true); }
+      finally { delete P.fbusy[m]; setFotoCell(m); }
+    }
+    function viewFoto(m) {
+      var x = findItem(m); if (!x || !x.f) return;
+      var src = P.fotos[fotoPath(P.cur.id, m, x.f)]; if (!src) return;
+      var ov = document.createElement('div');
+      ov.className = 'pc-f-ov';
+      ov.innerHTML = '<figure><img src="' + src + '" alt="Foto ' + esc(m) + '"><figcaption>' + esc(m) + ' — ' + esc(x.d || '') + '</figcaption></figure>';
+      ov.addEventListener('click', function () { ov.remove(); });
+      document.body.appendChild(ov);
+    }
+
     function diffOf(x) { var q = val(x, 'q'); return q != null && x.sap != null ? q - x.sap : null; }
     function diffHtml(x) {
       var d = diffOf(x);
@@ -368,11 +484,12 @@
         '<td class="pc-kc" data-label="Kondisi" data-kc="' + esc(x.m) + '">' + kondHtml(x, ed) + '</td>' +
         '<td class="pc-bc" data-label="Storage Bin">' + (ed ? '<input class="input pc-t" data-pcf="nb" data-m="' + esc(x.m) + '" value="' + esc(val(x, 'nb') || '') + '" placeholder="' + esc(x.bin ? 'bin baru (opsional)' : 'opsional') + '">' : esc(val(x, 'nb') || '')) + '</td>' +
         '<td class="pc-tc" data-label="Keterangan">' + (ed ? '<input class="input pc-t" data-pcf="ket" data-m="' + esc(x.m) + '" value="' + esc(val(x, 'ket') || '') + '" placeholder="opsional">' : esc(val(x, 'ket') || '')) + '</td>' +
+        '<td class="pc-fc" data-label="Foto (opsional)" data-fc="' + esc(x.m) + '">' + fotoHtml(x, ed) + '</td>' +
         (sap ? '<td class="num pc-dc" data-label="Selisih" data-diff="' + esc(x.m) + '">' + diffHtml(x) + '</td>' : '') +
         '<td class="small muted pc-by" data-by="' + esc(x.m) + '">' + byHtml(x) + '</td></tr>';
     }
     function rowsHtml() {
-      var rows = shownItems(), cols = seesSap() ? 9 : 7;
+      var rows = shownItems(), cols = seesSap() ? 10 : 8;
       if (!rows.length) return '<tr><td colspan="' + cols + '" class="muted center" style="padding:20px">Tidak ada KIMAP.</td></tr>';
       return rows.map(rowHtml).join('');
     }
@@ -388,6 +505,7 @@
         if (inp && inp !== act && !(P.queue[x.m] && has(P.queue[x.m], f))) { var v = x[f]; inp.value = v == null ? '' : v; }
       });
       var kc = tr.querySelector('[data-kc]'); if (kc) kc.innerHTML = kondHtml(x, ed);
+      var fc = tr.querySelector('[data-fc]'); if (fc) { var fh = fotoHtml(x, ed); if (fc.getAttribute('data-fh') !== fh) { fc.innerHTML = fh; fc.setAttribute('data-fh', fh); } }
       var by = tr.querySelector('[data-by]'); if (by) by.innerHTML = byHtml(x);
       var df = tr.querySelector('[data-diff]'); if (df) df.innerHTML = diffHtml(x);
       var q = val(x, 'q');
@@ -411,8 +529,13 @@
         else v = v.slice(0, 200);
         enqueue(m, f, v, f === 'q' ? 1500 : 2500);
       });
-      body.addEventListener('change', function (e) { if (e.target.matches && e.target.matches('[data-pcf]')) schedule(300); });
+      body.addEventListener('change', function (e) {
+        if (e.target.matches && e.target.matches('[data-pcfoto]')) { var fl = e.target.files && e.target.files[0], fm = e.target.getAttribute('data-pcfoto'); e.target.value = ''; if (fl) uploadFoto(fm, fl); return; }
+        if (e.target.matches && e.target.matches('[data-pcf]')) schedule(300);
+      });
       body.addEventListener('click', function (e) {
+        var fv = e.target.closest('[data-pcfv]'); if (fv) { viewFoto(fv.getAttribute('data-pcfv')); return; }
+        var fd = e.target.closest('[data-pcfd]'); if (fd) { deleteFoto(fd.getAttribute('data-pcfd')); return; }
         var b = e.target.closest('[data-pck]'); if (!b) return;
         var m = b.getAttribute('data-pck'), l = b.getAttribute('data-v'), x = findItem(m);
         if (!x || b.disabled || val(x, 'q') === 0 || val(x, 'k') === l) return;
@@ -570,7 +693,7 @@
       P.cur.items.forEach(function (x) { old[x.m] = x; });
       var changed = items.filter(function (x) {
         var o = old[x.m]; if (!o) { structural = true; return false; }
-        return FIELDS.some(function (f) { return (o[f] == null ? '' : o[f]) !== (x[f] == null ? '' : x[f]); }) || o.by !== x.by || o.at !== x.at;
+        return FIELDS.some(function (f) { return (o[f] == null ? '' : o[f]) !== (x[f] == null ? '' : x[f]); }) || o.by !== x.by || o.at !== x.at || (o.f || '') !== (x.f || '');
       });
       P.cur.items = items;
       if (structural) {
@@ -621,7 +744,7 @@
       if (!confirm('Hapus Physical Check "' + c.meta.title + '"?\n' + k.done + ' dari ' + k.n + ' hasil hitung ikut terhapus.')) return;
       loading('Menghapus…');
       try {
-        await pass().atomicMulti([
+        await pass().atomicMulti(c.items.filter(function (x) { return x.f; }).map(function (x) { return { path: fotoPath(c.id, x.m, x.f), del: true }; }).concat([
           { path: itemsPath(c.id), del: true },
           { path: IDX, varName: 'MW_PC', note: 'Physical Check — daftar', mutate: function (cur) {
             cur = cur || emptyIdx();
@@ -629,7 +752,7 @@
             Object.keys(cur.last || {}).forEach(function (m) { if (cur.last[m][2] === c.id) delete cur.last[m]; });
             P.idx = cur; return cur;
           } }
-        ], 'Physical Check: hapus "' + c.meta.title + '" (' + me() + ')');
+        ]), 'Physical Check: hapus "' + c.meta.title + '" (' + me() + ')');
         if (ctx.audit) ctx.audit('Physical Check', c.meta.title + ' · ' + k.done + '/' + k.n + ' dihitung', { meta: c.meta, items: c.items });
         try { localStorage.removeItem(pendKey(c.id)); } catch (e) { /* abaikan */ }
         P.cur = null; P.queue = {}; toast('Physical Check dihapus');
