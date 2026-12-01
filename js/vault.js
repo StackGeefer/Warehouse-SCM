@@ -83,7 +83,8 @@
   // Login: cari pengguna & buka kunci data. Gagal => Error
   function login(users, username, password) {
     return hashUser(username).then(function (h) {
-      var u = (users || []).filter(function (x) { return x.id === h; })[0];
+      // lid = username login setelah diganti (id tetap, agar riwayat & tanda tangan tetap tersambung)
+      var u = (users || []).filter(function (x) { return (x.lid || x.id) === h; })[0];
       if (!u) throw new Error('Username atau password salah');
       return kek(password, fromB64(u.salt)).then(function (k) {
         return C.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(u.iv) }, k, fromB64(u.wk)).then(function (raw) {
@@ -94,6 +95,14 @@
         return { user: { id: u.id, name: u.name, role: u.role }, key: new Uint8Array(r[0]), adminKey: r[1] ? new Uint8Array(r[1]) : null };
       }, function () { throw new Error('Username atau password salah'); });
     });
+  }
+
+  // Cek apakah password benar untuk akun ini (tanpa menyimpan / menampilkan password)
+  function checkPassword(u, password) {
+    if (!u || !password) return Promise.resolve(false);
+    return kek(password, fromB64(u.salt)).then(function (k) {
+      return C.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(u.iv) }, k, fromB64(u.wk));
+    }).then(function () { return true; }, function () { return false; });
   }
 
   // ---------- Enkripsi data ----------
@@ -197,7 +206,7 @@
 
   root.Vault = {
     TYPES: TYPES, KEEP_VERSIONS: KEEP_VERSIONS,
-    newDataKey: newDataKey, makeUser: makeUser, unlockAdmin: unlockAdmin, isEditor: isEditor, hasAdminKey: hasAdminKey, login: login, hashUser: hashUser,
+    newDataKey: newDataKey, makeUser: makeUser, unlockAdmin: unlockAdmin, isEditor: isEditor, hasAdminKey: hasAdminKey, login: login, hashUser: hashUser, checkPassword: checkPassword,
     encrypt: encrypt, decrypt: decrypt, encryptBytes: encryptBytes, decryptBytes: decryptBytes, toB64: toB64, fromB64: fromB64,
     usersFile: usersFile, manifestFile: manifestFile, snapFile: snapFile, snapPath: snapPath,
     listFile: listFile, docPath: docPath, docFile: docFile,

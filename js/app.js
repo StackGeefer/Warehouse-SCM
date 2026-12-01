@@ -51,7 +51,7 @@
   };
 
   // Repo GitHub tempat data website disimpan (bisa diganti di Pengaturan)
-  var APP_VERSION = '20261201c'; // samakan dengan ?v= di index.html setiap rilis
+  var APP_VERSION = '20261201d'; // samakan dengan ?v= di index.html setiap rilis
   var DEFAULT_REPO = 'StackGeefer/Warehouse-SCM';
   var GH_BRANCH = 'main';
   var RECENT_MS = 15 * 60 * 1000;
@@ -1774,6 +1774,41 @@
   }
 
   // ================= Halaman: Pengaturan =================
+  var USER_TOOLS_NOTE = '<b>Ubah nama</b>: ganti username login — riwayat, tanda tangan &amp; data orang tersebut tetap tersambung; beri tahu orangnya username baru. ' +
+    '<b>Cek password</b>: ketik password yang ingin dicek, sistem menjawab benar/salah. Password tidak disimpan di mana pun (hanya dipakai untuk membuka kunci data), jadi tidak bisa ditampilkan — bila lupa, atur password baru lewat kolom password + Simpan.';
+  function userTools(u) {
+    if (!isOwner()) return '';
+    var canRename = u.role !== 'owner' || isMainOwner();
+    return (canRename ? '<button class="btn sm" data-act="user-rename" data-id="' + esc(u.id) + '" title="Ganti username login">Ubah nama</button>' : '') +
+      '<button class="btn sm" data-act="user-checkpw" data-id="' + esc(u.id) + '" title="Cek apakah password benar">Cek password</button>';
+  }
+  async function renameUser(u) {
+    if (!isOwner() || !u || (u.role === 'owner' && !isMainOwner())) return;
+    var nn = prompt('Username baru untuk ' + u.name + ':', u.name);
+    if (nn == null) return;
+    nn = nn.trim();
+    if (nn.length < 3) { toast('Username minimal 3 karakter', true); return; }
+    if (nn === u.name) return;
+    var h = await Vault.hashUser(nn);
+    if (S.users.some(function (x) { return x.id !== u.id && (x.id === h || x.lid === h); })) { toast('Username "' + nn + '" sudah dipakai akun lain', true); return; }
+    var old = u.name;
+    var entry = Object.assign({}, u, { name: nn });
+    if (h === u.id) delete entry.lid; else entry.lid = h;
+    await saveUsers(S.users.map(function (x) { return x.id === u.id ? entry : x; }), 'username ' + old + ' → ' + nn);
+    if (u.id === S.user.id) { S.user.name = nn; renderSide(); }
+    toast('Username diganti: ' + old + ' → ' + nn + '. Login berikutnya memakai username baru.');
+    render();
+  }
+  async function checkUserPw(u) {
+    if (!isOwner() || !u) return;
+    var pw = prompt('Cek password ' + u.name + ' — ketik password yang ingin dicek:');
+    if (!pw) return;
+    loading('Mengecek…');
+    var ok = await Vault.checkPassword(u, pw);
+    loading(false);
+    if (ok) toast('✔ Password ' + u.name + ' BENAR');
+    else toast('✘ Password ' + u.name + ' SALAH', true);
+  }
   function renderSettings() {
     var st = S.settings, owner = isOwner();
     if (!canWarehouse()) {
@@ -1805,11 +1840,16 @@
         '<button class="btn sm" data-act="set-role" data-id="' + esc(u.id) + '">Simpan</button>' +
         '<button class="btn sm danger" data-act="del-user" data-id="' + esc(u.id) + '">' + ICON.trash + '</button>';
       return '<tr><td><b>' + esc(u.name) + '</b>' + (me ? ' <span class="badge ro">Anda</span>' : '') + '</td><td>' + roleBadge(u.role) + warn + '</td>' +
-        '<td class="right"><div class="toolbar" style="justify-content:flex-end">' + ctl + '</div></td></tr>';
+        '<td class="right"><div class="toolbar" style="justify-content:flex-end">' + userTools(u) + ctl + '</div></td></tr>';
     }).join('');
     var tok = Store.load('ghToken'), adm = localVal('admin') || window.MW_ADMIN, shared = !!(adm && adm.tok && S.adminKey);
     var main = isMainOwner();
-    var coHtml = owner && !main ?
+    // Co-Owner: ganti username & cek password pengguna (peran/tambah/hapus tetap khusus Owner Utama)
+    var coUsers = owner && !main ? '<div class="card card-pad" style="margin-top:16px"><h4 class="section-title">Pengguna &amp; Login</h4>' +
+      '<div class="table-wrap"><table class="grid"><thead><tr><th>Username</th><th>Peran</th><th></th></tr></thead><tbody>' +
+      S.users.map(function (u) { return '<tr><td><b>' + esc(u.name) + '</b>' + (u.id === S.user.id ? ' <span class="badge ro">Anda</span>' : '') + '</td><td>' + roleBadge(u.role) + '</td><td class="right"><div class="toolbar" style="justify-content:flex-end">' + userTools(u) + '</div></td></tr>'; }).join('') +
+      '</tbody></table></div><div class="small muted" style="margin-top:8px">' + USER_TOOLS_NOTE + '</div></div>' : '';
+    var coHtml = owner && !main ? coUsers +
       '<div class="card card-pad" style="margin-top:16px"><h4 class="section-title">Koneksi GitHub</h4><div class="toolbar">' +
       (S.sharedTok ? '<span class="badge ok">Terhubung lewat token Owner Utama</span><span class="small muted">Upload &amp; perubahan Anda langsung dipublikasikan.</span>'
         : '<span class="badge warn">Belum bisa publikasi</span><span class="small muted">Minta Owner Utama mengatur akses Co-Owner Anda (Pengaturan → Pengguna) lalu login ulang.</span>') + '</div></div>' : '';
@@ -1826,6 +1866,7 @@
       '<input class="input sm" id="cpPw" type="password" placeholder="Password baru" autocomplete="new-password">' +
       '<input class="input sm" id="cpPw2" type="password" placeholder="Ulangi password baru" autocomplete="new-password">' +
       '<button class="btn sm primary" data-act="change-pw">Simpan</button></div></div></div>' +
+      '<div class="small muted" style="margin-top:10px">' + USER_TOOLS_NOTE + '</div>' +
       '<div class="small muted" style="margin-top:10px"><b>Owner Utama</b>: atur token GitHub &amp; pengguna. <b>Co-Owner</b>: upload data SAP, pilih versi data, kelola order/dokumen/foto/sinonim — publikasi memakai token Owner Utama. <b>Warehouse</b>: material, kontrak, Call Order, ajukan Pass Keluar, Register, Penerimaan Material &amp; Pengembalian Material/Penitipan DC (tanpa edit/hapus), Reservasi Armada. <b>Receiving</b>: seperti Warehouse + edit &amp; hapus Register, Penerimaan Material &amp; Pengembalian Material/Penitipan DC. <b>Mandor</b>: hanya Angkutan Berat — Reservasi &amp; Riwayat Armada (isi, edit &amp; master armada) + approve Checklist Inspection. <b>Operator</b> (HSSE/pengemudi): hanya Angkutan Berat — mengisi Checklist Inspection &amp; melihat Riwayat Armada. Untuk Co-Owner/Mandor/Operator, isi password orang tersebut (lama atau baru) agar akses publikasinya terkunci untuk dia.</div></div>' +
       '<div class="card card-pad" style="margin-top:16px"><h4 class="section-title">Koneksi GitHub</h4><p class="muted small" style="margin-top:0">Agar upload &amp; perubahan langsung tampil untuk semua pengguna.</p>' +
       (S.tokenBad ? '<div class="pending-banner card card-pad" style="display:block;margin:0 0 10px"><b style="color:var(--bad)">Token GitHub sudah tidak berlaku (kedaluwarsa/dicabut).</b><div class="small">Semua akun (Mandor, Operator, Warehouse, Receiving, Co-Owner) belum bisa menyimpan. Buat token baru dengan langkah di bawah, tempel, lalu klik <b>Simpan &amp; Tes</b>. Token baru otomatis dibagikan ke semua akun, jadi tidak perlu atur ulang password siapa pun. Saat membuat token, pilih <b>Expiration</b> yang panjang (mis. 1 tahun) agar tidak cepat habis.</div></div>' : '') +
@@ -2209,7 +2250,7 @@
         await Vault.login(S.users, S.user.name, pw); // cek password
         var ak = Vault.newDataKey();
         var me = S.users.filter(function (x) { return x.id === S.user.id; })[0];
-        var entry = await Vault.makeUser(me.name, pw, 'owner', S.key, null, ak);
+        var entry = keepId(await Vault.makeUser(me.name, pw, 'owner', S.key, null, ak), me);
         users = S.users.map(function (x) { return x.id === me.id ? entry : x; });
         S.adminKey = ak;
         var sess = sessionGet();
@@ -2230,6 +2271,11 @@
       toast(e.message === 'Username atau password salah' ? 'Password salah' : e.message, true);
     }
   }
+  // makeUser menghasilkan id dari username; akun yang pernah ganti username tetap memakai id lama (lid = username baru)
+  function keepId(entry, u) {
+    if (u && entry.id !== u.id) { entry.lid = entry.id; entry.id = u.id; }
+    return entry;
+  }
   async function setRole(u, role, pw) {
     if (!isMainOwner() || !u || u.role === 'owner') return;
     if (Vault.hasAdminKey(role)) {
@@ -2241,7 +2287,7 @@
     if (pw) {
       if (pw.length < 6) { toast('Password minimal 6 karakter', true); return; }
       loading('Menyimpan…');
-      entry = await Vault.makeUser(u.name, pw, role, S.key, null, S.adminKey);
+      entry = keepId(await Vault.makeUser(u.name, pw, role, S.key, null, S.adminKey), u);
       loading(false);
     } else {
       entry = Object.assign({}, u, { role: role });
@@ -2822,6 +2868,8 @@
         if (!spw) { toast('Isi password Anda', true); return; }
         shareToken(spw, Store.load('ghToken'));
       }
+      else if (act === 'user-rename') { renameUser(S.users.filter(function (x) { return x.id === a.getAttribute('data-id'); })[0]); }
+      else if (act === 'user-checkpw') { checkUserPw(S.users.filter(function (x) { return x.id === a.getAttribute('data-id'); })[0]); }
       else if (act === 'set-role') {
         var rid = a.getAttribute('data-id'), ru = S.users.filter(function (x) { return x.id === rid; })[0];
         var row = a.closest('tr'), nrole = row.querySelector('[data-role]').value, rpw = row.querySelector('[data-rpw]').value;
@@ -2838,7 +2886,7 @@
         if (nu.length < 3 || np.length < 6) { toast('Username min. 3 karakter, password min. 6 karakter', true); return; }
         loading('Menambah pengguna…');
         Vault.hashUser(nu).then(function (h) {
-          if (S.users.some(function (x) { return x.id === h; })) throw new Error('Username sudah ada');
+          if (S.users.some(function (x) { return x.id === h || x.lid === h; })) throw new Error('Username sudah ada');
           if (Vault.hasAdminKey(nr) && !S.adminKey) throw new Error('Bagikan token dulu (Koneksi GitHub → Bagikan ke Co-Owner), lalu tambahkan ' + roleLabel(nr));
           return Vault.hasAdminKey(nr) ? adminKeyFresh().then(function (ok) { if (!ok) throw new Error(STALE_AK); }) : null;
         }).then(function () {
@@ -2866,6 +2914,7 @@
           return Vault.makeUser(me.name, c1, me.role, S.key, null, S.adminKey);
         }).then(function (entry) {
           loading(false);
+          keepId(entry, me);
           return saveUsers(S.users.map(function (x) { return x.id === me.id ? entry : x; }), 'password ' + me.name + ' diganti');
         }).catch(function (err) { loading(false); toast(err.message, true); });
       }

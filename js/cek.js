@@ -795,7 +795,6 @@
       K.pages.forEach(function (p) {
         doc.setPage(p.n);
         font(7, 'italic'); doc.setTextColor(110);
-        doc.text(r.no + ' · dibuat ' + (r.createdBy || me()) + ' ' + crDate + (r.approvedBy ? ' · approve ' + r.approvedBy + ' ' + apDate : '') + (p.d.f === 'F002' && r.jmpBy ? ' · JMP approve ' + r.jmpBy + ' ' + fmtTime(r.jmpAt) : ''), L, H - 26);
         doc.text('Halaman ' + p.n + ' dari ' + total + ' · Material Warehouse & Heavy Transport — Field Rantau', L, H - 16);
         doc.setTextColor(0);
         if (p.d.draft) { doc.setTextColor(215, 60, 60); font(p.d.draft.length > 28 ? 24 : 36, 'bold'); doc.text(p.d.draft, W / 2, H / 2, { align: 'center', angle: 30 }); doc.setTextColor(0); }
