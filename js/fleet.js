@@ -800,6 +800,6 @@
     });
 
     function reset() { F.master = null; F.index = null; F.months = {}; F.draft = null; F.sel = null; F.date = today(); F.pick = {}; }
-    return { reset: reset, renderForm: renderForm, renderHistory: renderHistory, masterCard: masterCard, stats: stats, preload: function () { return loadMonth(monthOf(today())).catch(function () {}); } };
+    return { reset: reset, renderForm: renderForm, renderHistory: renderHistory, masterCard: masterCard, stats: stats, loadMonth: loadMonth, loadMaster: loadMaster, preload: function () { return loadMonth(monthOf(today())).catch(function () {}); } };
   };
 })(this);

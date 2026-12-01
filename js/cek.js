@@ -1,0 +1,888 @@
+/*
+ * Angkutan Berat — Checklist Inspection (TKO B8-079/PHE04000/2026-S9 Pengelolaan Keselamatan Transportasi di Darat).
+ *
+ * Sekali isi (Operator HSSE / pengemudi) dari data Riwayat Armada (reservasi yang dibuat Mandor) menghasilkan:
+ *   - F004 Daftar Periksa Pemeriksaan Sebelum Perjalanan (Pre-Journey Inspection Checklist) — Lampiran 6
+ *   - F001 Formulir Penilaian Awal Perjalanan (Pre-Journey Assessment) — Lampiran 3
+ *   - F002 Formulir Evaluasi Rencana Pengelolaan Perjalanan (JMP) — Lampiran 4, hanya bila wajib (Lampiran 3 bagian 4)
+ *   - F003 Daftar Periksa Pengelolaan Keselamatan Transportasi di Darat (LTS) — Lampiran 5
+ * Approval: F004 + F001 + F003 sekali approve oleh Mandor (Pemilik Pekerjaan) / Owner / Co-Owner — tanda tangan tertempel.
+ * JMP: approve Owner / Co-Owner (Fungsi Pengguna tanda tangan manual) — approve hanya menghapus tanda DRAFT.
+ * Data: data/fleet/cek/YYYY-MM.js (terenkripsi) + YYYY-MM-ttd.js (tanda tangan pengemudi, dimuat saat cetak PDF).
+ */
+(function (root) {
+  'use strict';
+  var DIR = 'data/fleet/cek/';
+  var ST = { pending: 'Menunggu Approval', ok: 'Disetujui', no: 'Ditolak' };
+  var ST_CLS = { 'Menunggu Approval': 'warn', 'Disetujui': 'ok', 'Ditolak': 'bad' };
+  var BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  var TKO = 'TKO No. B8-079/PHE04000/2026-S9';
+  var DRAFT_KEY = 'mw:cek-draft:';
+
+  // ---------- F004 Pre-Journey Inspection Checklist (Lampiran 6) ----------
+  var PJI = [
+    { sec: 'Kunci Kontak dalam Keadaan Mati', groups: [
+      { n: 1, t: 'Kondisi Kendaraan', q: 'Apakah bagian-bagian berikut dalam kondisi baik?', items: ['Body, pintu', 'Kaca jendela, kaca depan dan belakang', 'Wiper', 'Kaca spion luar', 'Plat nomor', 'Lampu-lampu', 'Ban dan tekanan udara ban'] },
+      { n: 2, t: 'Keadaan Mesin', q: 'Apakah bagian-bagian berikut dalam keadaan baik atau tidak bocor?', items: ['Minyak pelumas mesin', 'Minyak transmisi', 'Minyak rem', 'Engine mounting', 'Belting'] },
+      { n: 3, t: 'Pendingin Mesin', q: 'Apakah bagian-bagian berikut dalam keadaan baik?', items: ['Radiator', 'Pompa radiator', 'Selang dan klem untuk air radiator'] },
+      { n: 4, t: 'Bahan Bakar', q: 'Apakah bagian-bagian berikut dalam keadaan baik?', items: ['Tangki bahan bakar', 'Saluran dan selang bahan bakar'] },
+      { n: 5, t: 'Listrik', q: 'Apakah bagian-bagian berikut dalam keadaan baik?', items: ['Alternator', 'Sambungan', 'Kabel-kabel', 'Baterai dan airnya'] },
+      { n: 6, t: 'AC', q: 'Apakah bagian-bagian berikut dalam keadaan baik?', items: ['Compressor/mounting', 'Selang', 'Kabel-kabel'] }
+    ] },
+    { sec: 'Kunci Kontak dalam Keadaan Hidup', groups: [
+      { n: 1, t: 'Kelengkapan Kendaraan', q: 'Apakah bagian-bagian berikut berfungsi?', items: ['Kunci pintu', 'Power windows', 'Wipers', 'Kaca spion luar', 'Power steering'] },
+      { n: 2, t: 'Indikator', q: 'Apakah indikator-indikator berikut berfungsi?', items: ['Temperatur mesin', 'Minyak pelumas', 'Bahan bakar', 'Speedometer', 'RPM mesin', 'Rem tangan', 'Pintu'] },
+      { n: 3, t: 'Lampu', q: 'Apakah lampu-lampu sebagai berikut berfungsi?', items: ['Lampu besar', 'Lampu dim', 'Lampu hazard', 'Lampu sign', 'Lampu mundur', 'Lampu dalam mobil', 'Lampu rem'] },
+      { n: 4, t: 'Pendingin Mesin', q: 'Apakah kipas untuk pendingin mesin berfungsi?', items: [] },
+      { n: 5, t: 'Rem', q: 'Apakah bagian-bagian berikut berfungsi?', items: ['Rem utama', 'Rem tangan/parkir'] }
+    ] },
+    { sec: 'Kelengkapan Lainnya dan Surat-Surat', groups: [
+      { n: 1, t: 'Rem tangan/parkir', items: [] },
+      { n: 2, t: 'Dongkrak, kunci roda, dan kunci-kunci lainnya', items: [] },
+      { n: 3, t: 'Segitiga pengaman', items: [] },
+      { n: 4, t: 'Kotak P3K dan isinya', items: [] },
+      { n: 5, t: 'STNK, SIM dan surat-surat lainnya', items: [] }
+    ] }
+  ];
+  // daftar butir yang dijawab: [key, label, gi (grup)]
+  var PJI_KEYS = [];
+  PJI.forEach(function (s, si) {
+    s.groups.forEach(function (g) {
+      if (!g.items.length) PJI_KEYS.push([si + '.' + g.n, g.t]);
+      else g.items.forEach(function (it, ii) { PJI_KEYS.push([si + '.' + g.n + '.' + ii, it]); });
+    });
+  });
+
+  // ---------- F001 Faktor eskalasi (Lampiran 3 bagian 3) ----------
+  var ESC = ['Kabut atau asap', 'Drainase yang buruk/jalan sering berlumpur', 'Keterbatasan lebar jalan', 'Kondisi permukaan jalan yang buruk',
+    'Terdapat lokasi dengan batas beban maksimum (jembatan)', 'Waktu berkendara (malam hingga menjelang matahari terbit)',
+    'Pengemudi tidak berpengalaman dengan jalur perjalanan yang akan ditempuh', 'Cuaca buruk (hujan, jarak pandang terbatas, banyak genangan air, banjir, dll)',
+    'Kondisi fatigue pada pengemudi', 'Terdapat kondisi ancaman pada keamanan (security threats)', 'Batu es', 'Force Majeure', 'Lainnya'];
+
+  // ---------- F002 JMP: penilaian risiko (Lampiran 4) ----------
+  var JMP = [
+    { k: 'a', t: 'Jarak Perjalanan', o: [['0 - 50 KM', 1], ['51 - 100 KM', 2], ['101 - 200 KM', 3], ['201 - 300 KM', 4], ['> 300 KM', 5]] },
+    { k: 'b', t: 'Cuaca', o: [['Cerah', 1], ['Mendung', 2], ['Hujan Ringan', 3], ['Hujan Lebat', 4], ['Banjir', 5]] },
+    { k: 'c', t: 'Waktu Berkendara', o: [['07.00 - 15.59', 1], ['05.00 - 06.59', 2], ['16.00 - 18.59', 3], ['19.00 - 21.59', 4], ['22.00 - 04.59', 5]] },
+    { k: 'd', t: 'Kondisi Jalan', o: [['Aspal', 1], ['Berlubang', 2], ['Tanah Padat', 3], ['Berbatu', 4], ['Berlumpur', 5]] },
+    { k: 'e', t: 'Situasi Keamanan', o: [['Tidak ada masalah yang diketahui', 0], ['Masalah yang mungkin diketahui', 20]] },
+    { k: 'f', t: 'Kelas Jalan', o: [['Jalan Tol', 1], ['Jalan Perkotaan', 2], ['Jalan Provinsi', 3], ['Jalan Pedesaan', 4], ['Jalan Proyek', 5]] },
+    { k: 'g', t: 'Lama Perjalanan', o: [['< 1 jam', 1], ['1 - 3 jam', 2], ['3 < jam < 6', 3], ['6 < jam < 9', 4], ['> 9 jam', 5]] },
+    { k: 'h', t: 'Kepadatan Jalan', o: [['Lancar', 1], ['Ramai Lancar', 2], ['Padat', 3], ['Macet', 4], ['Macet Total', 5]] },
+    { k: 'i', t: 'Jumlah Kendaraan & Penumpang', o: [['2+ kendaraan, 1+ penumpang per kendaraan', 1], ['1+ kendaraan, 1+ penumpang', 2], ['1 kendaraan berat, 1 penumpang', 3], ['1 kendaraan ringan tanpa penumpang', 3], ['1 kendaraan berat tanpa penumpang', 6]] },
+    { k: 'j', t: 'Tempat Parkir', o: [['Luas, permukaan rata, terang', 1], ['Kondisi permukaan miring, kurang terang', 2], ['Area sempit, sulit bermanuver, cenderung gelap', 3], ['Lokasi parkir tidak diketahui', 4], ['Lokasi parkir tidak ada', 5]] },
+    { k: 'k', t: 'Tempat Istirahat Pengemudi', o: [['Ada dan sangat memadai untuk istirahat', 1], ['Ada, tetapi cukup memadai untuk istirahat', 2], ['Ada, tetapi kurang memadai untuk istirahat', 3], ['Ada, tetapi tidak memadai untuk istirahat', 4], ['Tidak ada', 5]] },
+    { k: 'l', t: 'Persyaratan Pengawalan Keamanan', o: [['Tidak perlu pendampingan', 0], ['Pengawalan polisi di dalam kendaraan Perusahaan dengan 1 atau 2 petugas', 2], ['Patroli berawak tunggal', 10], ['Patroli berawak ganda', 20]] }
+  ];
+  var SPEED = [['tol', 'Jalan tol'], ['antar', 'Jalan antar kota'], ['dalam', 'Jalan dalam kota'], ['mukim', 'Jalan pemukiman'], ['kantor', 'Area perkantoran'], ['field', 'Area fasilitas/field']];
+  function riskCat(total) { return total > 27 ? 'Tinggi' : total >= 19 ? 'Sedang' : 'Rendah'; }
+
+  // ---------- F003 Daftar Periksa LTS (Lampiran 5) ----------
+  var LTS = [
+    ['Sudah ada rencana untuk mengelola bahaya perjalanan', 'a. Rencana Manajemen Perjalanan mencakup dan pengemudi mengetahui: tujuan, rute yang akan ditempuh, lalu lintas lokal, kondisi cuaca dan jalan, kontak darurat yang ditunjuk. b. Pengemudi berwenang dan memiliki lisensi yang berlaku untuk mengoperasikan jenis kendaraan di wilayah geografis. c. Pengemudi telah mengalokasikan waktu dalam jadwal perjalanan untuk istirahat. d. Jika kendaraan dilengkapi dengan sistem pemantauan, sistem diaktifkan selama perjalanan.'],
+    ['Pengemudi dalam kondisi bugar, beristirahat dengan baik dan waspada penuh', 'a. Pengemudi: cukup istirahat; bugar untuk melakukan perjalanan; tidak dalam pengaruh obat-obatan, alkohol, atau obat-obatan yang dapat mengganggu kemampuan mengemudi. b. Kontrol diterapkan untuk mengelola kelelahan pribadi, termasuk: waktu mengemudi maksimum; jam istirahat minimum sebelum mengemudi; jika berlaku, waktu istirahat selama perjalanan.'],
+    ['Pengemudi terbiasa dengan jalan dan peraturan mengemudi setempat', 'a. Pengemudi memahami batas kecepatan, rambu-rambu lokal, dan komunikasi umum (misalnya, saluran radio yang akan digunakan, jika berlaku).'],
+    ['Pengemudi menyadari bahaya jalan dan kondisi cuaca yang diantisipasi', 'a. Pengemudi telah memeriksa kondisi cuaca (hujan, es, banjir), lalu lintas, dan jalan (perkerasan, kerikil, pekerjaan jalan).'],
+    ['Pemeriksaan keliling (Walk-around Inspection) sebelum perjalanan telah dilakukan untuk memastikan kendaraan yang dipilih layak untuk perjalanan tersebut', 'a. Pemeriksaan praperjalanan selesai dilakukan sebelum memulai perjalanan. b. Kendaraan: dalam kondisi berfungsi baik; layak untuk perjalanan; dilengkapi untuk mengantisipasi cuaca, kondisi jalan, dan keadaan darurat. c. Lakukan pemeriksaan menyeluruh 360° untuk memastikan kendaraan bebas dari bahaya sebelum melakukan perjalanan.'],
+    ['Benda-benda di dalam dan luar kendaraan telah diamankan sebelum perjalanan', 'a. Sistem pengaman atau penahan tersedia dan mampu mengamankan muatan. b. Perkakas, peralatan, dan benda lepas lainnya dipindahkan atau diamankan baik di dalam maupun di luar kendaraan (misalnya, di kotak perkakas yang aman atau dengan jaring kargo). c. Jika berlaku, daftar periksa pengamanan muatan dilengkapi.'],
+    ['Semua penumpang kendaraan menggunakan sabuk pengaman', 'a. Sabuk pengaman berfungsi dengan baik dan dikenakan dengan benar (misalnya, dengan sabuk pengaman tiga titik).'],
+    ['Ada rencana untuk menghilangkan atau meminimalkan gangguan saat mengemudi', 'a. Pengemudi tidak boleh berinteraksi dengan telepon atau mengoperasikan perangkat seluler saat mengemudi: panggilan masuk harus dialihkan saat mengemudi; pengemudi akan berhenti di area aman untuk berinteraksi dengan telepon atau perangkat seluler apa pun. b. Perangkat pemetaan digital (misalnya, GPS/pemetaan/panduan arah) diprogram sebelum perjalanan.']
+  ];
+
+  root.CekModule = function (ctx) {
+    var S = ctx.S, esc = ctx.esc, toast = ctx.toast, loading = ctx.loading;
+    var C = S.cek = { months: {}, ttd: {}, filt: ST.pending, month: null, form: null, trips: null, tripDate: null };
+
+    function $(s) { return document.querySelector(s); }
+    function view() { return document.getElementById('view'); }
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+    function today() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+    function monthOf(d) { return String(d || '').slice(0, 7); }
+    function prevMonth(m) { var y = +m.slice(0, 4), mm = +m.slice(5, 7) - 1; if (!mm) { y--; mm = 12; } return y + '-' + pad(mm); }
+    function dmy(s) { if (!s) return '—'; var p = String(s).split('-'); return +p[2] + ' ' + BULAN[+p[1] - 1] + ' ' + p[0]; }
+    function dmyS(s) { if (!s) return '—'; var p = String(s).split('-'); return +p[2] + ' ' + BULAN[+p[1] - 1].slice(0, 3) + ' ' + p[0]; }
+    function fmtTime(iso) { if (!iso) return ''; var d = new Date(iso); return d.getDate() + ' ' + BULAN[d.getMonth()].slice(0, 3) + ' ' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+    function me() { return S.user ? S.user.name : ''; }
+    function pass() { return ctx.pass(); }
+    function canCreate() { return ctx.canCreate(); }       // Operator, Mandor, Owner, Co-Owner
+    function canApprove() { return ctx.canApprove(); }     // Mandor, Owner, Co-Owner
+    function canJmp() { return ctx.isOwner(); }            // Owner, Co-Owner
+    function badge(st) { return '<span class="badge ' + (ST_CLS[st] || '') + '">' + esc(st) + '</span>'; }
+    function clone(o) { return JSON.parse(JSON.stringify(o)); }
+    function mpath(m) { return DIR + m + '.js'; }
+    function tpath(m) { return DIR + m + '-ttd.js'; }
+
+    // ---------- data ----------
+    async function loadMonth(m, force) {
+      if (C.months[m] && !force) return C.months[m];
+      var d = await pass().readJSON(mpath(m));
+      C.months[m] = (d && d.list) || [];
+      return C.months[m];
+    }
+    async function loadTtd(m) {
+      if (C.ttd[m]) return C.ttd[m];
+      C.ttd[m] = (await pass().readJSON(tpath(m)).catch(function () { return null; })) || {};
+      return C.ttd[m];
+    }
+    function visibleMonths() { var m = C.month || monthOf(today()); return C.month ? [m] : [m, prevMonth(m)]; }
+    function allLoaded() {
+      var out = [];
+      visibleMonths().forEach(function (m) { (C.months[m] || []).forEach(function (r) { out.push(r); }); });
+      return out.sort(function (a, b) { return (b.createdAt || '').localeCompare(a.createdAt || ''); });
+    }
+    function find(id) {
+      var r = null;
+      Object.keys(C.months).forEach(function (m) { (C.months[m] || []).forEach(function (x) { if (x.id === id) r = x; }); });
+      return r;
+    }
+    // simpan atomik: file bulan (+ tanda tangan pengemudi bila ada)
+    async function save(month, fn, message, ttd) {
+      var specs = [{ path: mpath(month), varName: 'MW_FCEK', note: 'Checklist Inspection Angkutan Berat ' + month, mutate: function (cur) {
+        cur = cur || { list: [] };
+        cur.list = fn(cur.list || []) || cur.list;
+        return cur;
+      } }];
+      if (ttd) specs.push({ path: tpath(month), varName: 'MW_FCEKT', note: 'Tanda tangan pengemudi ' + month, mutate: function (cur) { cur = cur || {}; ttd(cur); return cur; } });
+      var out = await pass().atomicMulti(specs, message);
+      C.months[month] = out[mpath(month)].list;
+      if (out[tpath(month)]) C.ttd[month] = out[tpath(month)];
+      return C.months[month];
+    }
+
+    // ---------- logika TKO ----------
+    // JMP wajib (Lampiran 3 bagian 4): a. perjalanan rutin dengan faktor eskalasi (tabel 3);
+    // b. perjalanan non-rutin terjadwal/tidak terjadwal di luar wilayah kerja. Faktor eskalasi pada perjalanan apa pun -> JMP.
+    function jmpNeed(f) {
+      var why = [];
+      var escYa = ESC.map(function (t, i) { return f.pja.esc[i + 1] === 'Y' ? (i === 12 ? 'Lainnya: ' + (f.pja.escLain || '-') : t) : null; }).filter(Boolean);
+      if (escYa.length) why.push((f.h.jenisPerjalanan === 'Non-Rutin' ? 'Perjalanan non-rutin' : 'Perjalanan rutin') + ' dengan faktor eskalasi: ' + escYa.join('; '));
+      if (f.h.wilayah === 'Luar') why.push('Perjalanan di luar wilayah kerja');
+      return why;
+    }
+    function jmpTotal(j) {
+      var t = 0, n = 0;
+      JMP.forEach(function (x) { var i = j.s[x.k]; if (i != null && i !== '') { t += x.o[+i][1]; n++; } });
+      return { total: t, n: n, cat: riskCat(t) };
+    }
+    function pjiSummary(p) {
+      var y = 0, t = 0, na = 0, blank = 0;
+      PJI_KEYS.forEach(function (k) { var v = p.a[k[0]]; if (v === 'Y') y++; else if (v === 'T') t++; else if (v === 'NA') na++; else blank++; });
+      return { y: y, t: t, na: na, blank: blank, n: PJI_KEYS.length };
+    }
+    // saran nilai JMP dari data perjalanan
+    function jmpSuggest(f) {
+      var s = {}, km = parseFloat(f.jmp.km);
+      if (!isNaN(km)) s.a = km <= 50 ? 0 : km <= 100 ? 1 : km <= 200 ? 2 : km <= 300 ? 3 : 4;
+      var cu = ['Cerah', 'Mendung', 'Hujan Ringan', 'Hujan Lebat', 'Banjir'].indexOf(f.h.cuaca); if (cu >= 0) s.b = cu;
+      var jm = /^(\d{1,2}):(\d{2})/.exec(f.h.jamBerangkat || '');
+      if (jm) { var mins = +jm[1] * 60 + +jm[2]; s.c = mins >= 420 && mins < 960 ? 0 : mins >= 300 && mins < 420 ? 1 : mins >= 960 && mins < 1140 ? 2 : mins >= 1140 && mins < 1320 ? 3 : 4; }
+      var dur = durHours(f.h);
+      if (dur != null) s.g = dur < 1 ? 0 : dur <= 3 ? 1 : dur < 6 ? 2 : dur < 9 ? 3 : 4;
+      var pn = parseInt(f.h.penumpang, 10);
+      s.i = f.h.kategori === 'Penumpang' ? (pn > 0 ? 1 : 3) : (pn > 0 ? 2 : 4);
+      return s;
+    }
+    function durHours(h) {
+      if (!h.tglBerangkat || !h.jamBerangkat || !h.tglTiba || !h.jamTiba) return null;
+      var a = new Date(h.tglBerangkat + 'T' + h.jamBerangkat), b = new Date(h.tglTiba + 'T' + h.jamTiba);
+      var d = (b - a) / 3600000;
+      return isNaN(d) || d < 0 ? null : d;
+    }
+
+    // ---------- form baru dari Riwayat Armada ----------
+    function blankForm(trip) {
+      var t = trip || {};
+      var helpers = t.helper ? 1 : 0;
+      return {
+        id: null, tripId: t.id || '', date: t.date || today(),
+        trip: t.id ? { no: t.no || '', program: t.program || '', unit: t.unit || '', jenis: t.jenis || '', fungsi: t.fungsi || '', user: t.user || '', barang: t.barang || '', tonase: t.tonase == null ? '' : t.tonase } : null,
+        h: {
+          unit: t.unit || '', nopol: t.nopol || '', jenis: t.jenis || '', kategori: 'Berat', driver: t.driver || '', kontrak: '',
+          divisi: t.fungsi || '', dept: t.user || '', asal: t.lokasi || '', tujuan: t.tujuan || '',
+          muatan: [t.barang, t.tonase != null && t.tonase !== '' ? t.tonase + ' ton' : ''].filter(Boolean).join(' · '),
+          penumpang: String(helpers), tglBerangkat: t.date || today(), jamBerangkat: '', tglTiba: t.date || today(), jamTiba: '',
+          cuaca: 'Cerah', surat: 'Lengkap', jenisPerjalanan: 'Rutin', wilayah: 'Dalam', rute: ''
+        },
+        pji: { a: {}, k: {}, cat: '' },
+        pja: { seg: [{ r: '', b: '', a: '', k: '', d: '' }], esc: {}, escLain: '' },
+        jmp: { km: '', s: {}, ddt: '', eval: '', mit: { jarakAman: '', speed: {}, cadangan: 'Tidak Perlu', lain: '' } },
+        lts: { c: {}, cat: '', lokasi: [t.barang, t.tujuan].filter(Boolean).join(' — ') },
+        sign: null
+      };
+    }
+    function draftKey() { return DRAFT_KEY + (S.user ? S.user.id : 'anon'); }
+    function saveDraft() { if (!C.form || C.form.id) return; try { localStorage.setItem(draftKey(), JSON.stringify(C.form)); } catch (e) { /* abaikan */ } }
+    function loadDraft() { try { return JSON.parse(localStorage.getItem(draftKey()) || 'null'); } catch (e) { return null; } }
+    function clearDraft() { try { localStorage.removeItem(draftKey()); } catch (e) { /* abaikan */ } }
+
+    // ================= Halaman =================
+    async function render() {
+      var arg = ctx.routeArg();
+      if (arg === 'baru') return renderNew();
+      if (arg && arg.indexOf('edit-') === 0) return renderEdit(arg.slice(5));
+      return renderList();
+    }
+    async function renderList(force) {
+      var v = view();
+      v.innerHTML = '<div class="card card-pad muted">Memuat Checklist Inspection…</div>';
+      try { await Promise.all(visibleMonths().map(function (m) { return loadMonth(m, force); })); }
+      catch (e) { v.innerHTML = '<div class="card card-pad"><b>Gagal memuat</b><div class="small muted">' + esc(e.message) + '</div></div>'; return; }
+      if (ctx.route() !== 'angber-cek' || ctx.routeArg()) return;
+      var all = allLoaded();
+      var cnt = { jmp: 0 };
+      all.forEach(function (r) { cnt[r.status] = (cnt[r.status] || 0) + 1; if (r.jmpNeed && r.jmpStatus === ST.pending) cnt.jmp++; });
+      var tabs = [[ST.pending, cnt[ST.pending] || 0], ['JMP menunggu', cnt.jmp], [ST.ok, cnt[ST.ok] || 0], [ST.no, cnt[ST.no] || 0], ['Semua', all.length]];
+      var list = all.filter(function (r) {
+        if (C.filt === 'Semua') return true;
+        if (C.filt === 'JMP menunggu') return r.jmpNeed && r.jmpStatus === ST.pending;
+        return r.status === C.filt;
+      });
+      var mySign = pass().signs && pass().signs() && pass().signs().users[S.user.id];
+      v.innerHTML =
+        '<div class="card card-pad cek-intro"><div><b>Alur TKO B8-079:</b> Operator/HSSE mengisi dari <b>Riwayat Armada</b> → satu kali isi menghasilkan <b>F004</b> Pre-Journey Inspection, <b>F001</b> Pre-Journey Assessment, <b>F003</b> Daftar Periksa LTS (+ <b>F002 JMP</b> bila wajib) → ' +
+        '<b>Mandor</b> (Pemilik Pekerjaan) / Owner / Co-Owner approve sekaligus — tanda tangan tertempel otomatis. JMP di-approve <b>Owner / Co-Owner</b> (tanda tangan Fungsi Pengguna manual; approve menghapus tanda DRAFT).</div></div>' +
+        (canApprove() && pass().signs && pass().signs() && !mySign ? '<div class="card card-pad remind-card">Anda belum mengatur <b>nama &amp; tanda tangan</b>. Atur di <a href="#/pengaturan">Pengaturan → Tanda tangan &amp; profil penyetuju</a> agar tertempel sebagai Pemilik Pekerjaan saat approve.</div>' : '') +
+        '<div class="card card-pad toolbar" style="margin:14px 0">' + tabs.map(function (t) {
+          return '<span class="chip-toggle' + (C.filt === t[0] ? ' on' : '') + '" data-ck="tab" data-v="' + esc(t[0]) + '">' + esc(t[0]) + ' <b>' + t[1] + '</b></span>';
+        }).join('') +
+        '<span class="spacer"></span><label class="small muted">Bulan <input class="input sm" type="month" id="ckMonth" value="' + esc(C.month || '') + '" title="Kosong = bulan ini & bulan lalu"></label>' +
+        '<button class="btn sm" data-ck="refresh">Muat ulang</button>' +
+        (canCreate() ? '<a class="btn primary" href="#/angber-cek/baru">+ Buat Checklist</a>' : '') + '</div>' +
+        (list.length ? '<div class="cek-list">' + list.map(cardHtml).join('') + '</div>'
+          : '<div class="card empty"><h3>Belum ada checklist' + (C.filt === 'Semua' ? '' : ' ' + esc(C.filt.toLowerCase())) + '</h3><p>' + (canCreate() ? 'Klik <b>+ Buat Checklist</b>, pilih armada dari Riwayat Armada, lalu isi pemeriksaan sebelum kendaraan keluar.' : 'Checklist dibuat oleh Operator / HSSE.') + '</p></div>');
+      if (canApprove() && pass().load) pass().load().then(function () { if (ctx.route() === 'angber-cek' && !ctx.routeArg() && !document.querySelector('.remind-card')) { var s2 = pass().signs(); if (s2 && !s2.users[S.user.id]) renderList(); } }).catch(function () {});
+    }
+    function cardHtml(r) {
+      var ps = pjiSummary(r.pji), jt = r.jmpNeed ? jmpTotal(r.jmp) : null;
+      var acts = ['<button class="btn sm" data-ck="pdf" data-id="' + esc(r.id) + '">' + (r.status === ST.ok ? 'Download PDF' : 'Preview PDF') + '</button>'];
+      if (r.status === ST.pending && canApprove()) acts.unshift('<button class="btn sm primary" data-ck="approve" data-id="' + esc(r.id) + '">Approve F004 · F001 · F003</button><button class="btn sm" data-ck="reject" data-id="' + esc(r.id) + '">Tolak</button>');
+      if (r.jmpNeed && r.jmpStatus === ST.pending && canJmp()) acts.unshift('<button class="btn sm primary" data-ck="approve-jmp" data-id="' + esc(r.id) + '">Approve JMP</button>');
+      if (r.status !== ST.ok && (r.createdById === S.user.id || canApprove()) && canCreate()) acts.push('<a class="btn sm" href="#/angber-cek/edit-' + esc(r.id) + '">Edit</a>');
+      if ((r.status !== ST.ok && r.createdById === S.user.id) || canJmp()) acts.push('<button class="btn sm danger" data-ck="delete" data-id="' + esc(r.id) + '" title="Hapus checklist">Hapus</button>');
+      return '<div class="card cek-card"><div class="cek-top"><div><b class="mono">' + esc(r.no) + '</b> ' + badge(r.status) +
+        (r.jmpNeed ? ' <span class="badge ' + (r.jmpStatus === ST.ok ? 'ok' : 'warn') + '">JMP ' + (r.jmpStatus === ST.ok ? 'disetujui' : 'menunggu Owner') + '</span>' : ' <span class="badge">JMP tidak wajib</span>') +
+        '<div class="cek-veh"><b>' + esc(r.h.unit) + '</b> ' + esc(r.h.nopol || '') + ' <span class="muted">' + esc(r.h.jenis || '') + '</span></div>' +
+        '<div class="small">' + esc(dmy(r.date)) + ' · ' + esc(r.h.asal || '-') + ' → ' + esc(r.h.tujuan || '-') + ' · Pengemudi <b>' + esc(r.h.driver || '-') + '</b></div></div>' +
+        '<div class="cek-docs">' +
+        '<span class="cek-doc" title="Pre-Journey Inspection Checklist">F004 <b>' + ps.y + '/' + ps.n + '</b> baik' + (ps.t ? ' · <b style="color:var(--bad)">' + ps.t + ' tidak</b>' : '') + '</span>' +
+        '<span class="cek-doc" title="Pre-Journey Assessment">F001 ' + (r.jmpNeed ? 'JMP wajib' : 'tanpa JMP') + '</span>' +
+        (jt ? '<span class="cek-doc risk-' + jt.cat.toLowerCase() + '" title="JMP — jumlah nilai risiko">F002 risiko <b>' + jt.cat + '</b> (' + jt.total + ')</span>' : '') +
+        '<span class="cek-doc" title="Daftar Periksa LTS">F003 ' + Object.keys(r.lts.c || {}).filter(function (k) { return r.lts.c[k]; }).length + '/8</span></div></div>' +
+        '<div class="small muted cek-by">Dibuat <b>' + esc(r.createdBy) + '</b> · ' + esc(fmtTime(r.createdAt)) +
+        (r.updatedAt ? ' · diubah ' + esc(r.updatedBy || '') + ' ' + esc(fmtTime(r.updatedAt)) : '') +
+        (r.approvedBy ? ' · approve <b>' + esc(r.approvedBy) + '</b> ' + esc(fmtTime(r.approvedAt)) : '') +
+        (r.jmpBy ? ' · JMP approve <b>' + esc(r.jmpBy) + '</b> ' + esc(fmtTime(r.jmpAt)) : '') +
+        (r.status === ST.no ? '<div style="color:var(--bad)">Ditolak ' + esc(r.rejectBy || '') + (r.rejectNote ? ': ' + esc(r.rejectNote) : '') + '</div>' : '') + '</div>' +
+        '<div class="toolbar cek-acts">' + acts.join('') + '</div></div>';
+    }
+
+    // ---------- buat baru: pilih armada dari Riwayat Armada ----------
+    async function renderNew() {
+      if (!canCreate()) { location.hash = '#/angber-cek'; return; }
+      var dr = loadDraft();
+      if (dr && !C.form) C.form = dr;
+      if (C.form && !C.form.id) return drawForm();
+      C.tripDate = C.tripDate || today();
+      var v = view();
+      v.innerHTML = '<div class="card card-pad muted">Memuat Riwayat Armada…</div>';
+      var trips = [];
+      try {
+        await ctx.fleet().loadMaster();
+        trips = (await ctx.fleet().loadMonth(monthOf(C.tripDate), true)).filter(function (r) { return r.date === C.tripDate && r.status !== 'Dibatalkan'; });
+        await loadMonth(monthOf(C.tripDate));
+      } catch (e) { v.innerHTML = '<div class="card card-pad"><b>Gagal memuat Riwayat Armada</b><div class="small muted">' + esc(e.message) + '</div></div>'; return; }
+      var done = {};
+      (C.months[monthOf(C.tripDate)] || []).forEach(function (r) { if (r.tripId) done[r.tripId] = r.no; });
+      C.trips = trips;
+      v.innerHTML = '<div class="card card-pad"><div class="toolbar"><a class="btn sm" href="#/angber-cek">← Daftar</a><h3 style="margin:0">Buat Checklist — pilih armada</h3></div>' +
+        '<p class="small muted">Data diambil dari <b>Riwayat Armada</b> (reservasi yang dibuat Mandor). Pilih tanggal, lalu armada yang akan keluar.</p>' +
+        '<label class="fleet-fld" style="max-width:220px"><span>Tanggal</span><input class="input" type="date" id="ckTripDate" value="' + esc(C.tripDate) + '"></label></div>' +
+        (trips.length ? '<div class="cek-trips">' + trips.map(function (t) {
+          return '<button class="card cek-trip" data-ck="pick" data-id="' + esc(t.id) + '"' + (done[t.id] ? ' data-done="1"' : '') + '><div><b>' + esc(t.unit) + '</b> ' + esc(t.nopol || '') + ' <span class="muted small">' + esc(t.jenis || '') + '</span></div>' +
+            '<div class="small">' + esc(t.lokasi || '-') + ' → ' + esc(t.tujuan || '-') + '</div><div class="small muted">Driver ' + esc(t.driver || '-') + (t.helper ? ' · Helper ' + esc(t.helper) : '') + ' · ' + esc(t.fungsi || '') + ' · ' + esc(t.barang || '') + '</div>' +
+            (done[t.id] ? '<div class="small" style="color:var(--warn)">Sudah ada checklist ' + esc(done[t.id]) + '</div>' : '') + '</button>';
+        }).join('') + '</div>'
+          : '<div class="card empty"><h3>Tidak ada reservasi armada pada ' + esc(dmy(C.tripDate)) + '</h3><p>Reservasi dibuat Mandor di menu <b>Reservasi Armada</b>. Pilih tanggal lain bila perlu.</p></div>');
+    }
+    async function renderEdit(id) {
+      var v = view();
+      v.innerHTML = '<div class="card card-pad muted">Memuat…</div>';
+      var r = find(id);
+      if (!r) { for (var i = 0; i < 2 && !r; i++) { await loadMonth(visibleMonths()[i] || monthOf(today())).catch(function () {}); r = find(id); } }
+      if (!r) { v.innerHTML = '<div class="card card-pad">Checklist tidak ditemukan. <a href="#/angber-cek">Kembali</a></div>'; return; }
+      if (!C.form || C.form.id !== id) {
+        C.form = clone(r);
+        var tt = await loadTtd(monthOf(r.date)).catch(function () { return {}; });
+        C.form.sign = tt[id] || null;
+      }
+      drawForm();
+    }
+
+    // ---------- form isian ----------
+    function yn(name, val, opts) {
+      opts = opts || [['Y', 'Ya'], ['T', 'Tidak']];
+      return '<div class="cek-yn" data-name="' + esc(name) + '">' + opts.map(function (o) {
+        return '<button type="button" class="cek-b' + (val === o[0] ? ' on v-' + o[0] : '') + '" data-ckv="' + esc(name) + '" data-v="' + o[0] + '">' + o[1] + '</button>';
+      }).join('') + '</div>';
+    }
+    function inp(name, val, ph, type) { return '<input class="input" ' + (type ? 'type="' + type + '" ' : '') + 'data-ckf="' + esc(name) + '" value="' + esc(val == null ? '' : val) + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : '') + '>'; }
+    function sel(name, val, opts) { return '<select class="select" data-ckf="' + esc(name) + '">' + opts.map(function (o) { var v = Array.isArray(o) ? o[0] : o, l = Array.isArray(o) ? o[1] : o; return '<option value="' + esc(v) + '"' + (String(val) === String(v) ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join('') + '</select>'; }
+    function fld(label, html, cls) { return '<label class="fleet-fld' + (cls ? ' ' + cls : '') + '"><span>' + label + '</span>' + html + '</label>'; }
+    function drawForm() {
+      var f = C.form, h = f.h, need = jmpNeed(f), sug = jmpSuggest(f);
+      f.jmpNeed = need.length > 0;
+      var jt = jmpTotal(f.jmp), ps = pjiSummary(f.pji);
+      var head = '<div class="card card-pad"><div class="toolbar"><a class="btn sm" href="#/angber-cek" data-ck="back">← Daftar</a><div style="flex:1;min-width:0"><h3 style="margin:0">' + (f.id ? 'Edit Checklist ' + esc(f.no || '') : 'Checklist Inspection baru') + '</h3>' +
+        '<div class="small muted">' + (f.trip ? 'Dari Riwayat Armada ' + esc(f.trip.no || '') + ' · ' + esc(f.trip.program || '') + ' · ' + esc(dmy(f.date)) : esc(dmy(f.date))) + ' · diisi oleh <b>' + esc(f.createdBy || me()) + '</b></div></div>' +
+        (f.id ? '' : '<button class="btn sm" data-ck="discard">Ganti armada</button>') + '</div></div>';
+      // A. Data perjalanan
+      var A = '<div class="card card-pad cek-sec"><h4 class="section-title">A. Data Kendaraan &amp; Perjalanan <span class="small muted">(otomatis dari Riwayat Armada — bisa disesuaikan)</span></h4><div class="cek-grid">' +
+        fld('No. Kendaraan / Unit', inp('h.unit', h.unit)) + fld('No. Polisi', inp('h.nopol', h.nopol)) + fld('Jenis / Merk kendaraan', inp('h.jenis', h.jenis)) +
+        fld('Kategori kendaraan', sel('h.kategori', h.kategori, [['Berat', 'Kendaraan Berat'], ['Penumpang', 'Kendaraan Penumpang']])) +
+        fld('Nama Pengemudi', inp('h.driver', h.driver)) + fld('No. Kontrak Pengemudi', inp('h.kontrak', h.kontrak, 'opsional')) +
+        fld('Divisi', inp('h.divisi', h.divisi)) + fld('Departemen / User', inp('h.dept', h.dept)) +
+        fld('Tempat asal', inp('h.asal', h.asal)) + fld('Tujuan perjalanan', inp('h.tujuan', h.tujuan)) +
+        fld('Muatan / beban', inp('h.muatan', h.muatan)) + fld('Jumlah penumpang', inp('h.penumpang', h.penumpang, '0', 'number')) +
+        fld('Tanggal berangkat', inp('h.tglBerangkat', h.tglBerangkat, '', 'date')) + fld('Waktu berangkat', inp('h.jamBerangkat', h.jamBerangkat, '', 'time')) +
+        fld('Perkiraan tanggal tiba', inp('h.tglTiba', h.tglTiba, '', 'date')) + fld('Perkiraan waktu tiba', inp('h.jamTiba', h.jamTiba, '', 'time')) +
+        fld('Prakiraan cuaca', sel('h.cuaca', h.cuaca, ['Cerah', 'Mendung', 'Hujan Ringan', 'Hujan Lebat', 'Banjir'])) +
+        fld('Kelengkapan surat kendaraan &amp; izin mengemudi', sel('h.surat', h.surat, ['Lengkap', 'Tidak Lengkap'])) +
+        fld('Jenis perjalanan', sel('h.jenisPerjalanan', h.jenisPerjalanan, [['Rutin', 'Rutin (rute sama setiap hari)'], ['Non-Rutin', 'Non-Rutin (rute berbeda / tidak terjadwal)']])) +
+        fld('Wilayah perjalanan', sel('h.wilayah', h.wilayah, [['Dalam', 'Di dalam wilayah kerja'], ['Luar', 'Di luar wilayah kerja']])) +
+        fld('Rute perjalanan yang akan dilalui', inp('h.rute', h.rute, 'mis. Gudang Rantau – Jl. Lintas – SP XII'), 'wide') +
+        '</div></div>';
+      // B. F004
+      var B = '<div class="card card-pad cek-sec"><h4 class="section-title">B. F004 — Pre-Journey Inspection Checklist <span class="small muted">(Lampiran 6 · ' + ps.y + ' Ya · ' + ps.t + ' Tidak · ' + ps.na + ' N/A · ' + ps.blank + ' belum)</span></h4>' +
+        '<div class="toolbar" style="margin-bottom:8px"><button class="btn sm" data-ck="pji-all">Tandai semua <b>Ya</b></button><span class="small muted">lalu ubah butir yang <b>Tidak</b> dan isi keterangannya. N/A = tidak ada pada unit ini.</span></div>' +
+        PJI.map(function (s, si) {
+          return '<div class="cek-pji-sec"><div class="cek-pji-h">' + esc(s.sec) + '</div>' + s.groups.map(function (g) {
+            var gHead = '<div class="cek-pji-g"><b>' + g.n + '. ' + esc(g.t) + '</b>' + (g.q ? ' <span class="small muted">' + esc(g.q) + '</span>' : '') + '</div>';
+            var rows = (g.items.length ? g.items.map(function (it, ii) { return [si + '.' + g.n + '.' + ii, it]; }) : [[si + '.' + g.n, g.items.length ? '' : (g.q ? 'Berfungsi baik' : g.t)]]).map(function (x) {
+              var v = f.pji.a[x[0]];
+              return '<div class="cek-pji-row' + (v === 'T' ? ' bad' : !v ? ' blank' : '') + '"><span class="cek-pji-l">' + esc(x[1]) + '</span>' + yn('pji.' + x[0], v, [['Y', 'Ya'], ['T', 'Tidak'], ['NA', 'N/A']]) +
+                '<input class="input sm cek-ket" data-ckf="pjik.' + esc(x[0]) + '" value="' + esc(f.pji.k[x[0]] || '') + '" placeholder="Keterangan' + (v === 'T' ? ' (wajib)' : '') + '"></div>';
+            }).join('');
+            return gHead + rows;
+          }).join('') + '</div>';
+        }).join('') +
+        fld('Catatan', '<textarea class="input" rows="2" data-ckf="pji.cat">' + esc(f.pji.cat || '') + '</textarea>', 'wide') + '</div>';
+      // C. F001
+      var C1 = '<div class="card card-pad cek-sec"><h4 class="section-title">C. F001 — Pre-Journey Assessment <span class="small muted">(Lampiran 3)</span></h4>' +
+        '<div class="small muted" style="margin-bottom:6px">2. Identifikasi Rute &amp; Risiko Perjalanan (maks. 8 segmen)</div><div class="cek-segs">' +
+        f.pja.seg.map(function (sg, i) {
+          return '<div class="cek-seg"><b>' + (i + 1) + '</b>' + inp('seg.' + i + '.r', sg.r, 'Rute / segmen') + inp('seg.' + i + '.b', sg.b, 'Bahaya potensial') + inp('seg.' + i + '.a', sg.a, 'Rute alternatif') + inp('seg.' + i + '.k', sg.k, 'Kondisi lalu lintas / hambatan') + inp('seg.' + i + '.d', sg.d, 'Dokumentasi (foto/catatan)') +
+            (f.pja.seg.length > 1 ? '<button type="button" class="icon-btn" data-ck="seg-del" data-i="' + i + '" title="Hapus segmen">✕</button>' : '') + '</div>';
+        }).join('') + '</div>' + (f.pja.seg.length < 8 ? '<button class="btn sm" data-ck="seg-add">+ Segmen</button>' : '') +
+        '<div class="small muted" style="margin:14px 0 6px">3. Identifikasi Faktor Eskalasi — centang <b>Ya</b> bila ada faktor yang berpotensi meningkatkan risiko</div>' +
+        '<div class="cek-esc">' + ESC.map(function (t, i) {
+          var v = f.pja.esc[i + 1];
+          return '<div class="cek-pji-row' + (!v ? ' blank' : v === 'Y' ? ' warn' : '') + '"><span class="cek-pji-l">' + (i + 1) + '. ' + esc(t) + (i === 12 ? ' ' + inp('pja.escLain', f.pja.escLain, 'sebutkan…') : '') + '</span>' + yn('esc.' + (i + 1), v) + '</div>';
+        }).join('') + '</div>' +
+        '<div class="small" style="margin:6px 0 0"><button class="btn sm" data-ck="esc-none">Semua <b>Tidak</b></button></div>' +
+        '<div class="cek-jmp-need ' + (need.length ? 'yes' : 'no') + '"><b>4. Apakah perjalanan ini membutuhkan Journey Management Plan (JMP)? ' + (need.length ? 'YA — WAJIB' : 'TIDAK') + '</b><div class="small">' +
+        (need.length ? need.map(esc).join('<br>') : 'Perjalanan ' + esc((h.jenisPerjalanan || 'Rutin').toLowerCase()) + ' di dalam wilayah kerja tanpa faktor eskalasi.') +
+        '</div><div class="small muted">Catatan TKO: JMP wajib untuk a. perjalanan rutin dengan faktor eskalasi pada tabel 3; b. perjalanan non-rutin terjadwal/tidak terjadwal di luar wilayah kerja.</div></div></div>';
+      // D. F002 JMP
+      var D = '';
+      if (need.length) {
+        D = '<div class="card card-pad cek-sec"><h4 class="section-title">D. F002 — Journey Management Plan (JMP) <span class="small muted">(Lampiran 4 · approval Owner / Co-Owner)</span></h4>' +
+          '<div class="cek-grid">' + fld('Perkiraan jarak (KM)', inp('jmp.km', f.jmp.km, 'mis. 45', 'number')) +
+          fld('Tgl. terakhir Defensive Driving Training', inp('jmp.ddt', f.jmp.ddt, '', 'date')) + fld('Tgl. terakhir Evaluasi Perilaku Mengemudi', inp('jmp.eval', f.jmp.eval, '', 'date')) + '</div>' +
+          '<div class="cek-jmp">' + JMP.map(function (x) {
+            // nilai otomatis dari data perjalanan selama belum diubah manual
+            if (!(f.jmp.u || {})[x.k] && sug[x.k] != null) f.jmp.s[x.k] = String(sug[x.k]);
+            var val = f.jmp.s[x.k] != null ? f.jmp.s[x.k] : '';
+            return fld(x.k + '. ' + esc(x.t), sel('jmps.' + x.k, val, [['', '— pilih —']].concat(x.o.map(function (o, i) { return [String(i), o[0] + ' (' + o[1] + ')']; }))));
+          }).join('') + '</div>';
+        jt = jmpTotal(f.jmp);
+        D += '<div class="cek-risk risk-' + jt.cat.toLowerCase() + '">Jumlah nilai risiko <b>' + jt.total + '</b> (' + jt.n + '/12 dinilai) — kategori <b>' + jt.cat.toUpperCase() + '</b>' +
+          '<div class="small">' + (jt.cat === 'Rendah' ? 'Otorisasi kendaraan berat: Site Controller (SC) · kendaraan penumpang: Assistant Manager/Setara.' : 'Otorisasi kendaraan berat: Field Manager / General Manager · kendaraan penumpang: ' + (jt.cat === 'Tinggi' ? 'Manager Lini Fungsi Pengguna' : 'Assistant Manager/Setara') + '. Langkah mitigasi harus diidentifikasi.') + '</div></div>' +
+          '<div class="small muted" style="margin:12px 0 6px">Langkah Mitigasi</div><div class="cek-grid">' +
+          fld('1. Inspeksi kondisi kendaraan', '<input class="input" disabled value="' + (ps.t ? 'Tidak Layak (' + ps.t + ' butir F004 Tidak)' : 'Layak (dari F004)') + '">') +
+          fld('2. Jarak aman berdasarkan kepadatan jalan', sel('jmp.mit.jarakAman', f.jmp.mit.jarakAman, [['', '— pilih —'], 'Lancar', 'Tidak Lancar/macet'])) +
+          fld('4. Pengemudi cadangan', sel('jmp.mit.cadangan', f.jmp.mit.cadangan, ['Tidak Perlu', 'Perlu'])) +
+          fld('5. Langkah mitigasi lainnya (bila ada)', inp('jmp.mit.lain', f.jmp.mit.lain), 'wide') + '</div>' +
+          '<div class="small muted" style="margin:8px 0 4px">3. Batas kecepatan sesuai kelas jalan yang dilewati (km/jam — isi yang dilewati saja)</div><div class="cek-speed">' +
+          SPEED.map(function (sp) { return fld(sp[1], inp('jmp.speed.' + sp[0], f.jmp.mit.speed[sp[0]], 'km/jam', 'number')); }).join('') + '</div></div>';
+      }
+      // E. F003
+      var E = '<div class="card card-pad cek-sec"><h4 class="section-title">E. F003 — Daftar Periksa Keselamatan Transportasi Darat (LTS) <span class="small muted">(Lampiran 5 · centang oleh Pengemudi/Operator; Pemilik Pekerjaan memverifikasi saat approve)</span></h4>' +
+        '<div class="toolbar" style="margin-bottom:6px"><button class="btn sm" data-ck="lts-all">Centang semua</button></div>' +
+        LTS.map(function (x, i) {
+          var on = !!f.lts.c[i + 1];
+          return '<label class="cek-lts' + (on ? ' on' : '') + '"><input type="checkbox" data-ckc="' + (i + 1) + '"' + (on ? ' checked' : '') + '><span class="cek-lts-n">' + (i + 1) + '</span><div><b>' + esc(x[0]) + '</b><div class="small muted">' + esc(x[1]) + '</div></div></label>';
+        }).join('') +
+        '<div class="cek-grid" style="margin-top:10px">' + fld('Catatan pembelajaran atau temuan untuk perbaikan', '<textarea class="input" rows="2" data-ckf="lts.cat">' + esc(f.lts.cat || '') + '</textarea>', 'wide') +
+        fld('Pekerjaan dan lokasi yang diperiksa', inp('lts.lokasi', f.lts.lokasi), 'wide') + '</div></div>';
+      // F. Tanda tangan pengemudi
+      var F = '<div class="card card-pad cek-sec"><h4 class="section-title">F. Tanda Tangan Pengemudi <span class="small muted">(opsional — pengemudi tanda tangan di layar; tertempel di F001 &amp; F003)</span></h4>' +
+        '<div class="cek-sign-wrap"><canvas id="ckSign" width="600" height="200"></canvas>' + (f.sign ? '<img class="cek-sign-old" src="' + f.sign + '" alt="Tanda tangan">' : '') + '</div>' +
+        '<div class="toolbar"><button class="btn sm" data-ck="sign-clear">Hapus tanda tangan</button><span class="small muted">' + esc(h.driver || 'Pengemudi') + '</span></div></div>';
+      var foot = '<div class="card card-pad cek-submit"><div class="small muted">Setelah diajukan, approval masuk ke <b>Mandor</b> (Owner / Co-Owner juga bisa approve)' + (need.length ? ', dan <b>JMP</b> ke Owner / Co-Owner' : '') + '. Draft tersimpan otomatis di perangkat ini.</div>' +
+        '<div class="toolbar"><button class="btn" data-ck="preview">Preview PDF</button><button class="btn primary" data-ck="submit">' + (f.id ? 'Simpan &amp; ajukan ulang' : 'Ajukan Checklist') + '</button></div></div>';
+      view().innerHTML = head + A + B + C1 + D + E + F + foot;
+      initSign();
+      saveDraft();
+    }
+
+    // ---------- tanda tangan di layar ----------
+    function initSign() {
+      var cv = document.getElementById('ckSign'); if (!cv) return;
+      var g = cv.getContext('2d'), drawing = false, last = null, dirty = false;
+      g.lineWidth = 3; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#0b2a6b';
+      if (C.form.sign) { var im = new Image(); im.onload = function () { g.drawImage(im, 0, 0, cv.width, cv.height); var o = document.querySelector('.cek-sign-old'); if (o) o.remove(); }; im.src = C.form.sign; }
+      function pos(e) { var r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; }
+      cv.addEventListener('pointerdown', function (e) { drawing = true; last = pos(e); cv.setPointerCapture(e.pointerId); e.preventDefault(); });
+      cv.addEventListener('pointermove', function (e) { if (!drawing) return; var p = pos(e); g.beginPath(); g.moveTo(last[0], last[1]); g.lineTo(p[0], p[1]); g.stroke(); last = p; dirty = true; e.preventDefault(); });
+      function end() { if (!drawing) return; drawing = false; if (dirty) { C.form.sign = cv.toDataURL('image/png'); saveDraft(); } }
+      cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end); cv.addEventListener('pointerleave', end);
+    }
+
+    // ---------- isian -> C.form ----------
+    function setPath(obj, path, val) {
+      var p = path.split('.'), o = obj;
+      for (var i = 0; i < p.length - 1; i++) { if (o[p[i]] == null) o[p[i]] = {}; o = o[p[i]]; }
+      o[p[p.length - 1]] = val;
+    }
+    function onField(name, val) {
+      var f = C.form;
+      if (name.indexOf('pjik.') === 0) f.pji.k[name.slice(5)] = val;
+      else if (name.indexOf('seg.') === 0) { var q = name.split('.'); f.pja.seg[+q[1]][q[2]] = val; }
+      else if (name.indexOf('jmps.') === 0) { f.jmp.s[name.slice(5)] = val; (f.jmp.u = f.jmp.u || {})[name.slice(5)] = 1; }
+      else if (name.indexOf('jmp.speed.') === 0) f.jmp.mit.speed[name.slice(10)] = val;
+      else setPath(f, name, val);
+    }
+    // perubahan yang memengaruhi kebutuhan JMP / saran nilai -> gambar ulang
+    var REDRAW = { 'h.jenisPerjalanan': 1, 'h.wilayah': 1, 'h.cuaca': 1, 'h.jamBerangkat': 1, 'h.jamTiba': 1, 'h.tglBerangkat': 1, 'h.tglTiba': 1, 'h.kategori': 1, 'h.penumpang': 1, 'jmp.km': 1 };
+    function redraw() { var y = window.scrollY; drawForm(); window.scrollTo(0, y); }
+
+    function validate(f) {
+      var miss = [];
+      if (!f.h.unit || !f.h.driver) miss.push('Unit & nama pengemudi');
+      if (!f.h.jamBerangkat) miss.push('Waktu berangkat');
+      var ps = pjiSummary(f.pji);
+      if (ps.blank) miss.push('F004: ' + ps.blank + ' butir belum dijawab');
+      var noKet = PJI_KEYS.filter(function (k) { return f.pji.a[k[0]] === 'T' && !(f.pji.k[k[0]] || '').trim(); });
+      if (noKet.length) miss.push('F004: keterangan untuk butir "Tidak" (' + noKet.map(function (k) { return k[1]; }).slice(0, 3).join(', ') + ')');
+      var escBlank = ESC.filter(function (t, i) { return !f.pja.esc[i + 1]; }).length;
+      if (escBlank) miss.push('F001: ' + escBlank + ' faktor eskalasi belum dijawab');
+      if (f.pja.esc[13] === 'Y' && !(f.pja.escLain || '').trim()) miss.push('F001: sebutkan faktor eskalasi lainnya');
+      if (!f.pja.seg.some(function (s) { return (s.r || '').trim(); })) miss.push('F001: minimal 1 rute/segmen');
+      if (jmpNeed(f).length) {
+        var jt = jmpTotal(f.jmp);
+        if (jt.n < 12) miss.push('F002 JMP: ' + (12 - jt.n) + ' aspek risiko belum dinilai');
+        if (!f.jmp.km) miss.push('F002 JMP: perkiraan jarak');
+      }
+      var lts = Object.keys(f.lts.c).filter(function (k) { return f.lts.c[k]; }).length;
+      if (lts < 8) miss.push('F003: ' + (8 - lts) + ' tindakan pengendalian belum dicentang (kendaraan tidak boleh berangkat sebelum semua terpenuhi)');
+      return miss;
+    }
+    async function submit() {
+      var f = C.form, miss = validate(f);
+      if (miss.length) { toast('Lengkapi dulu: ' + miss[0] + (miss.length > 1 ? ' (+' + (miss.length - 1) + ' lainnya)' : ''), true); return; }
+      var need = jmpNeed(f), m = monthOf(f.date), at = new Date().toISOString(), sign = f.sign;
+      var body = clone(f); delete body.sign;
+      body.jmpNeed = need.length > 0; body.jmpWhy = need;
+      if (body.jmpNeed) { var jt = jmpTotal(body.jmp); body.jmp.total = jt.total; body.jmp.cat = jt.cat; } else body.jmp = { km: '', s: {}, mit: { speed: {} } };
+      loading('Menyimpan checklist…');
+      try {
+        var id = f.id || ('CK' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)), no = f.no;
+        await save(m, function (list) {
+          if (f.id) {
+            return list.map(function (x) {
+              if (x.id !== f.id) return x;
+              var nx = Object.assign({}, x, body, { status: ST.pending, updatedBy: me(), updatedAt: at, jmpStatus: body.jmpNeed ? ST.pending : null });
+              ['approvedBy', 'approvedById', 'approvedAt', 'rejectBy', 'rejectNote', 'rejectAt', 'jmpBy', 'jmpById', 'jmpAt'].forEach(function (k) { delete nx[k]; });
+              return nx;
+            });
+          }
+          var seq = list.reduce(function (a, x) { var n = +String(x.no || '').split('-').pop(); return n > a ? n : a; }, 0) + 1;
+          no = 'CHK-' + m.slice(2, 4) + m.slice(5, 7) + '-' + String(seq).padStart(3, '0');
+          list.push(Object.assign(body, { id: id, no: no, status: ST.pending, jmpStatus: body.jmpNeed ? ST.pending : null, createdBy: me(), createdById: S.user.id, createdAt: at }));
+          return list;
+        }, 'Checklist Inspection: ' + (f.id ? 'ubah ' + no : 'ajukan') + ' ' + f.h.unit + ' ' + f.date + ' (' + me() + ')',
+        function (T) { if (sign) T[id] = sign; else delete T[id]; });
+        if (!f.id) clearDraft();
+        C.form = null; C.filt = ST.pending; C.month = null;
+        toast('Checklist ' + (no || '') + ' diajukan — menunggu approval Mandor' + (need.length ? ' & JMP Owner' : ''));
+        location.hash = '#/angber-cek';
+      } catch (e) { toast('Gagal menyimpan: ' + e.message, true); }
+      finally { loading(false); }
+    }
+
+    // ---------- approval ----------
+    async function approve(id) {
+      var r = find(id); if (!r) return;
+      await pass().load().catch(function () {});
+      var sg = pass().signs().users[S.user.id];
+      if (!sg || !sg.img) { toast('Atur nama & tanda tangan Anda dulu di Pengaturan → Tanda tangan & profil penyetuju', true); return; }
+      var ps = pjiSummary(r.pji);
+      if (!confirm('Approve ' + r.no + ' — ' + r.h.unit + ' (' + dmy(r.date) + ')?\n\nF004: ' + ps.y + ' baik' + (ps.t ? ', ' + ps.t + ' TIDAK' : '') + '\nF001: JMP ' + (r.jmpNeed ? 'wajib' : 'tidak wajib') + '\nF003: semua tindakan pengendalian dicentang\n\nTanda tangan Anda tertempel sebagai Pemilik Pekerjaan / Yang Memeriksa.')) return;
+      loading('Approve…');
+      try {
+        var at = new Date().toISOString();
+        await save(monthOf(r.date), function (list) {
+          return list.map(function (x) { return x.id === id && x.status === ST.pending ? Object.assign({}, x, { status: ST.ok, approvedBy: me(), approvedById: S.user.id, approvedAt: at, approverJab: sg.jab || '' }) : x; });
+        }, 'Checklist Inspection: approve ' + r.no + ' (' + me() + ')');
+        toast(r.no + ' disetujui — F004, F001 & F003 tanpa DRAFT');
+        renderList();
+      } catch (e) { toast('Gagal: ' + e.message, true); }
+      finally { loading(false); }
+    }
+    async function approveJmp(id) {
+      var r = find(id); if (!r || !canJmp()) return;
+      var jt = jmpTotal(r.jmp);
+      if (!confirm('Approve JMP ' + r.no + ' — risiko ' + jt.cat + ' (' + jt.total + ')?\n\nTanda tangan Pengemudi & Fungsi Pengguna di JMP tetap kosong (ditandatangani manual); approve hanya menghapus tanda DRAFT.')) return;
+      loading('Approve JMP…');
+      try {
+        var at = new Date().toISOString();
+        await save(monthOf(r.date), function (list) {
+          return list.map(function (x) { return x.id === id ? Object.assign({}, x, { jmpStatus: ST.ok, jmpBy: me(), jmpById: S.user.id, jmpAt: at }) : x; });
+        }, 'Checklist Inspection: approve JMP ' + r.no + ' (' + me() + ')');
+        toast('JMP ' + r.no + ' disetujui');
+        renderList();
+      } catch (e) { toast('Gagal: ' + e.message, true); }
+      finally { loading(false); }
+    }
+    async function reject(id) {
+      var r = find(id); if (!r) return;
+      var why = prompt('Alasan menolak ' + r.no + ' (akan terlihat oleh pembuat):', '');
+      if (why === null) return;
+      loading('Menyimpan…');
+      try {
+        var at = new Date().toISOString();
+        await save(monthOf(r.date), function (list) { return list.map(function (x) { return x.id === id ? Object.assign({}, x, { status: ST.no, rejectBy: me(), rejectNote: why, rejectAt: at }) : x; }); },
+          'Checklist Inspection: tolak ' + r.no + ' (' + me() + ')');
+        toast(r.no + ' ditolak'); renderList();
+      } catch (e) { toast('Gagal: ' + e.message, true); }
+      finally { loading(false); }
+    }
+    async function remove(id) {
+      var r = find(id); if (!r) return;
+      if (!confirm('Hapus checklist ' + r.no + ' (' + r.h.unit + ', ' + dmy(r.date) + ')?')) return;
+      loading('Menghapus…');
+      try {
+        await save(monthOf(r.date), function (list) { return list.filter(function (x) { return x.id !== id; }); }, 'Checklist Inspection: hapus ' + r.no + ' (' + me() + ')', function (T) { delete T[id]; });
+        if (ctx.audit) ctx.audit('Checklist Inspection', r.no + ' · ' + r.h.unit + ' · ' + r.date, r);
+        toast(r.no + ' dihapus'); renderList();
+      } catch (e) { toast('Gagal menghapus: ' + e.message, true); }
+      finally { loading(false); }
+    }
+
+    // ================= PDF =================
+    async function imgData(path) {
+      var b = await (await fetch(path)).blob();
+      return new Promise(function (res) { var fr = new FileReader(); fr.onload = function () { res(fr.result); }; fr.readAsDataURL(b); });
+    }
+    async function buildPdf(r, sign) {
+      var JsPDF = await pass().loadJsPDF(), lg = await imgData('assets/terima/logo-phe.png').catch(function () { return null; });
+      await pass().load().catch(function () {});
+      var signs = (pass().signs() || { users: {} }).users, ap = r.status === ST.ok && r.approvedById ? signs[r.approvedById] : null;
+      var doc = new JsPDF({ unit: 'pt', format: 'a4' });
+      var W = 595.28, H = 841.89, L = 40, R = W - 40, CW = R - L, BOT = H - 38;
+      var K = { y: 0, pages: [] };
+      function font(sz, st) { doc.setFont('helvetica', st || 'normal'); doc.setFontSize(sz); }
+      function wrap(t, w) { return doc.splitTextToSize(String(t == null ? '' : t), Math.max(6, w)); }
+      var cur = null;
+      function page(first) {
+        if (!first) doc.addPage();
+        K.pages.push({ n: doc.getNumberOfPages(), d: cur });
+        font(7.5, 'italic'); doc.setTextColor(90);
+        doc.text(cur.lamp + ' – ' + TKO + (cur.f ? '-' + cur.f : ''), L, 26); doc.text('Revisi Ke-0', L, 35);
+        doc.setTextColor(0);
+        if (lg) { try { doc.addImage(lg, 'PNG', R - 92, 14, 92, 28); } catch (e) { /* abaikan */ } }
+        K.y = 56;
+      }
+      function startDoc(d, first) { cur = d; page(first); font(11.5, 'bold'); wrap(d.title, CW - 40).forEach(function (l) { doc.text(l, W / 2, K.y, { align: 'center' }); K.y += 14; }); if (d.sub) { font(10.5, 'bolditalic'); doc.text(d.sub, W / 2, K.y, { align: 'center' }); K.y += 14; } K.y += 6; }
+      function need(h) { if (K.y + h > BOT) page(false); }
+      // baris tabel: cols = [{w, t, b, al, fill, sz, it}]
+      function row(cols, o) {
+        o = o || {};
+        var sz = o.sz || K.sz || 8.5, lh = sz * 1.18, pd = K.pd || 3.5, hgt = o.min || 0;
+        var lines = cols.map(function (c) { font(c.sz || sz, c.b ? 'bold' : c.it ? 'italic' : 'normal'); return wrap(c.t, c.w - pd * 2); });
+        lines.forEach(function (ls, i) { hgt = Math.max(hgt, ls.length * ((cols[i].sz || sz) * 1.18) + pd * 2); });
+        need(hgt);
+        var x = L + (o.x || 0);
+        cols.forEach(function (c, i) {
+          if (c.fill) { doc.setFillColor.apply(doc, c.fill); doc.rect(x, K.y, c.w, hgt, 'F'); }
+          if (!o.noBorder) { doc.setDrawColor(120); doc.setLineWidth(0.5); doc.rect(x, K.y, c.w, hgt); }
+          font(c.sz || sz, c.b ? 'bold' : c.it ? 'italic' : 'normal');
+          if (c.color) doc.setTextColor.apply(doc, c.color);
+          var ty = K.y + pd + (c.sz || sz) * 0.9;
+          lines[i].forEach(function (ln, j) {
+            var tx = c.al === 'center' ? x + c.w / 2 : c.al === 'right' ? x + c.w - pd : x + pd;
+            doc.text(ln, tx, ty + j * ((c.sz || sz) * 1.18), { align: c.al || 'left' });
+          });
+          doc.setTextColor(0);
+          x += c.w;
+        });
+        K.y += hgt;
+        void lh;
+        return hgt;
+      }
+      function secTitle(t) { need(22); K.y += 6; font(9.5, 'bold'); doc.text(t, L, K.y + 8); K.y += 13; }
+      var GREY = [230, 233, 238], DARK = [92, 99, 110];
+      var mark = function (v, want) { return v === want ? 'V' : ''; };
+      var h = r.h;
+      var apName = ap ? (ap.full || ap.name) : (r.approvedBy || ''), apJab = ap ? (ap.jab || '') : '';
+      // kotak tanda tangan: cells = [{label, name, img, date}]
+      function signBoxes(cells, w) {
+        var cw = (w || CW) / cells.length, x0 = L + (CW - (w || CW)) / 2, hh = 15, bh = 60;
+        need(hh + bh + 4);
+        cells.forEach(function (c, i) { var x = x0 + i * cw; doc.setFillColor.apply(doc, GREY); doc.rect(x, K.y, cw, hh, 'FD'); font(9, 'bold'); doc.text(c.label, x + cw / 2, K.y + 11, { align: 'center' }); });
+        K.y += hh;
+        cells.forEach(function (c, i) {
+          var x = x0 + i * cw; doc.rect(x, K.y, cw, bh);
+          if (c.img) { try { pass().placeSign(doc, c.img, x + cw / 2, K.y + bh - 22, cw - 40, bh - 30); } catch (e) { /* abaikan */ } }
+          font(8.5, 'normal'); doc.text('( ' + (c.name || '................................') + ' )', x + cw / 2, K.y + bh - 9, { align: 'center' });
+          if (c.date) { font(7, 'italic'); doc.setTextColor(90); doc.text(c.date, x + cw / 2, K.y + bh - 1.5, { align: 'center' }); doc.setTextColor(0); }
+        });
+        K.y += bh + 4;
+      }
+      var docs = [];
+      var draftMain = r.status === ST.ok ? '' : 'DRAFT - ' + (r.status === ST.no ? 'DITOLAK' : 'MENUNGGU APPROVAL MANDOR');
+      var apDate = r.approvedAt ? fmtTime(r.approvedAt) : '';
+      var crDate = fmtTime(r.createdAt) || fmtTime(new Date().toISOString());
+
+      // ---- F004 ----
+      K.sz = 7.8; K.pd = 2.6;
+      var d4 = { lamp: 'Lampiran 6', f: 'F004', title: 'DAFTAR PERIKSA PEMERIKSAAN SEBELUM PERJALANAN', sub: '(PRE-JOURNEY INSPECTION CHECKLIST)', draft: draftMain };
+      docs.push(d4); startDoc(d4, true);
+      var c1 = [{ w: 90, t: 'No. Kendaraan' }, { w: 150, t: [h.unit, h.nopol].filter(Boolean).join(' / ') }], c2 = [{ w: 70, t: 'Pengemudi' }, { w: 205, t: h.driver }];
+      [[c1, c2], [[{ w: 90, t: 'Divisi' }, { w: 150, t: h.divisi }], [{ w: 70, t: 'Tanggal' }, { w: 205, t: dmy(r.date) }]], [[{ w: 90, t: 'Departemen' }, { w: 150, t: h.dept }], [{ w: 70, t: 'Inspektor' }, { w: 205, t: r.createdBy || me() }]]].forEach(function (p) {
+        var y0 = K.y; row(p[0]); var y1 = K.y; K.y = y0; row(p[1], { x: 240 + 20 }); K.y = Math.max(y1, K.y);
+      });
+      K.y += 8;
+      var wN = 28, wU = 222, wY = 40, wT = 40, wK = CW - wN - wU - wY - wT;
+      var hdr = function () { row([{ w: wN, t: 'No.', b: 1, al: 'center', fill: GREY }, { w: wU, t: 'Uraian', b: 1, al: 'center', fill: GREY }, { w: wY, t: 'Ya', b: 1, al: 'center', fill: GREY }, { w: wT, t: 'Tidak', b: 1, al: 'center', fill: GREY }, { w: wK, t: 'Keterangan', b: 1, al: 'center', fill: GREY }]); };
+      hdr();
+      PJI.forEach(function (s, si) {
+        row([{ w: CW, t: s.sec, b: 1 }]);
+        s.groups.forEach(function (g) {
+          if (!g.items.length) {
+            var k = si + '.' + g.n, v = r.pji.a[k];
+            row([{ w: wN, t: g.n + '.', al: 'center' }, { w: wU, t: (g.q ? g.t + '\n' + g.q : g.t), b: !!g.q }, { w: wY, t: mark(v, 'Y'), al: 'center', b: 1 }, { w: wT, t: mark(v, 'T'), al: 'center', b: 1, color: [200, 30, 30] }, { w: wK, t: (v === 'NA' ? 'N/A — ' : '') + (r.pji.k[k] || '') }]);
+          } else {
+            row([{ w: wN, t: g.n + '.', al: 'center' }, { w: wU, t: g.t + '\n' + g.q, b: 1 }, { w: wY, t: '' }, { w: wT, t: '' }, { w: wK, t: '' }]);
+            g.items.forEach(function (it, ii) {
+              var k = si + '.' + g.n + '.' + ii, v = r.pji.a[k];
+              row([{ w: wN, t: '' }, { w: wU, t: '- ' + it }, { w: wY, t: mark(v, 'Y'), al: 'center', b: 1 }, { w: wT, t: mark(v, 'T'), al: 'center', b: 1, color: [200, 30, 30] }, { w: wK, t: (v === 'NA' ? 'N/A' + (r.pji.k[k] ? ' — ' : '') : '') + (r.pji.k[k] || '') }]);
+            });
+          }
+        });
+      });
+      K.y += 8;
+      row([{ w: CW, t: 'Catatan', b: 1, fill: GREY }]);
+      row([{ w: CW, t: r.pji.cat || ' ' }], { min: 40 });
+      K.y += 8; need(80); font(9, 'normal'); doc.text('Yang Memeriksa', L, K.y + 8); K.y += 12;
+      var yS = K.y;
+      row([{ w: 70, t: 'Nama' }, { w: 160, t: apName || '' }, { w: 70, t: 'Tanggal' }, { w: CW - 300, t: apDate ? apDate : '' }], { min: 20 });
+      row([{ w: 70, t: 'Jabatan' }, { w: 160, t: apJab || (r.approvedBy ? 'Mandor / Pemilik Pekerjaan' : '') }, { w: 70, t: 'Tanda Tangan' }, { w: CW - 300, t: '' }], { min: 44 });
+      if (ap && ap.img) { try { pass().placeSign(doc, ap.img, L + 300 + (CW - 300) / 2, K.y - 3, CW - 330, 38); } catch (e) { /* abaikan */ } }
+      void yS;
+
+      // ---- F001 ----
+      K.sz = 7.6; K.pd = 2.4;
+      var d1 = { lamp: 'Lampiran 3', f: 'F001', title: 'FORMULIR PENILAIAN AWAL PERJALANAN', sub: '(PRE-JOURNEY ASSESSMENT)', draft: draftMain };
+      docs.push(d1); startDoc(d1, false);
+      secTitle('1. Penentuan Ruang Lingkup Perjalanan');
+      var a = 130, b = CW / 2 - a, kv = function (k1, v1, k2, v2) { row([{ w: a, t: k1, fill: GREY }, { w: b, t: ': ' + (v1 || '') }, { w: a, t: k2, fill: GREY }, { w: b, t: ': ' + (v2 || '') }]); };
+      kv('Tanggal Rencana', dmy(r.date), 'No. Kendaraan atau Armada', [h.unit, h.nopol].filter(Boolean).join(' / '));
+      kv('Tempat asal', h.asal, 'Tujuan perjalanan', h.tujuan);
+      kv('Nama pengemudi', h.driver, 'Jumlah penumpang dan/atau muatan/beban', [h.penumpang ? h.penumpang + ' penumpang' : '', h.muatan].filter(Boolean).join(' · '));
+      kv('Kategori kendaraan', (h.kategori === 'Penumpang' ? '[V] Kendaraan Penumpang  [ ] Kendaraan Berat' : '[ ] Kendaraan Penumpang  [V] Kendaraan Berat'), 'Jenis / merk kendaraan', h.jenis);
+      kv('Tanggal berangkat', dmy(h.tglBerangkat), 'Perkiraan tanggal tiba', dmy(h.tglTiba));
+      kv('Waktu berangkat', h.jamBerangkat, 'Perkiraan waktu tiba', h.jamTiba);
+      kv('Prakiraan cuaca selama perjalanan', h.cuaca, 'Jenis perjalanan', (h.jenisPerjalanan === 'Non-Rutin' ? '[ ] Rutin  [V] Non-Rutin' : '[V] Rutin  [ ] Non-Rutin') + ' · ' + (h.wilayah === 'Luar' ? 'di luar wilayah kerja' : 'di dalam wilayah kerja'));
+      kv('Kelengkapan surat-surat kendaraan dan izin mengemudi', h.surat === 'Lengkap' ? '[V] Lengkap  [ ] Tidak Lengkap' : '[ ] Lengkap  [V] Tidak Lengkap', '', '');
+      secTitle('2. Identifikasi Rute & Risiko Perjalanan');
+      font(8.5, 'normal'); need(14); doc.text('Rute perjalanan yang akan dilalui: ' + (h.rute || '-'), L, K.y + 8); K.y += 14;
+      var sw = [24, 96, 120, 96, 92, CW - 24 - 96 - 120 - 96 - 92];
+      row(['No', 'Rute / Segmen Perjalanan', 'Bahaya Potensial (Rute & Perjalanan)', 'Rute Alternatif', 'Kondisi Lalu Lintas / Hambatan', 'Dokumentasi (Foto / Catatan)'].map(function (t, i) { return { w: sw[i], t: t, b: 1, al: 'center', fill: GREY, sz: 8 }; }));
+      for (var si2 = 0; si2 < Math.max(3, r.pja.seg.length); si2++) {
+        var sg2 = r.pja.seg[si2] || {};
+        row([{ w: sw[0], t: String(si2 + 1), al: 'center' }, { w: sw[1], t: sg2.r || '' }, { w: sw[2], t: sg2.b || '' }, { w: sw[3], t: sg2.a || '' }, { w: sw[4], t: sg2.k || '' }, { w: sw[5], t: sg2.d || '' }], { min: 16 });
+      }
+      secTitle('3. Identifikasi Faktor Eskalasi');
+      font(7.5, 'italic'); doc.text('Centang (V) jika terdapat faktor eskalasi yang berpotensi meningkatkan risiko dalam perjalanan', L, K.y + 4); K.y += 8;
+      var ew = [26, CW - 26 - 60 - 60, 60, 60];
+      row([{ w: ew[0], t: 'No', b: 1, al: 'center', fill: GREY }, { w: ew[1], t: 'Faktor Eskalasi', b: 1, al: 'center', fill: GREY }, { w: ew[2], t: 'Ya', b: 1, al: 'center', fill: GREY }, { w: ew[3], t: 'Tidak', b: 1, al: 'center', fill: GREY }]);
+      ESC.forEach(function (t, i) {
+        var v = r.pja.esc[i + 1];
+        row([{ w: ew[0], t: String(i + 1), al: 'center' }, { w: ew[1], t: i === 12 ? 'Lainnya, ' + (r.pja.escLain || '..............') : t }, { w: ew[2], t: mark(v, 'Y'), al: 'center', b: 1, color: [200, 30, 30] }, { w: ew[3], t: mark(v, 'T'), al: 'center', b: 1 }]);
+      });
+      secTitle('4. Penentuan Kebutuhan Journey Management Plan (JMP)');
+      row([{ w: CW - 120, t: 'Apakah perjalanan ini membutuhkan Journey Management Plan (JMP)*' }, { w: 60, t: (r.jmpNeed ? '[V]' : '[ ]') + ' Ya', al: 'center', b: r.jmpNeed }, { w: 60, t: (r.jmpNeed ? '[ ]' : '[V]') + ' Tidak', al: 'center', b: !r.jmpNeed }]);
+      font(7.5, 'normal'); need(40);
+      ['Catatan*: Perjalanan diwajibkan menggunakan Journey Management Plan (JMP):', 'a. Perjalanan rutin dengan faktor eskalasi pada tabel 3.', 'b. Perjalanan non rutin baik terjadwal dan/atau tidak terjadwal di luar wilayah kerja'].forEach(function (t) { doc.text(t, L, K.y + 9); K.y += 9.5; });
+      if (r.jmpWhy && r.jmpWhy.length) { font(7.5, 'italic'); wrap('Alasan: ' + r.jmpWhy.join('; '), CW).forEach(function (t) { need(10); doc.text(t, L, K.y + 9); K.y += 9.5; }); }
+      K.y += 10;
+      signBoxes([{ label: 'Pengemudi', name: h.driver, img: sign, date: crDate }, { label: 'Pemilik Pekerjaan', name: apName, img: ap && ap.img, date: apDate }], 360);
+
+      // ---- F002 JMP ----
+      if (r.jmpNeed) {
+        var draftJ = r.jmpStatus === ST.ok ? '' : 'DRAFT - MENUNGGU APPROVAL OWNER';
+        K.sz = 7.6; K.pd = 2.4;
+        var d2 = { lamp: 'Lampiran 4', f: 'F002', title: 'FORMULIR EVALUASI RENCANA PENGELOLAAN PERJALANAN', sub: '(JOURNEY MANAGEMENT PLAN)', draft: draftJ };
+        docs.push(d2); startDoc(d2, false);
+        var jt = jmpTotal(r.jmp);
+        row([{ w: CW / 5, t: 'Area', b: 1, al: 'center', fill: GREY }, { w: CW / 5, t: 'Revisi', b: 1, al: 'center', fill: GREY }, { w: CW / 5, t: 'Halaman', b: 1, al: 'center', fill: GREY }, { w: CW / 5, t: 'Tanggal Terbit', b: 1, al: 'center', fill: GREY }, { w: CW / 5, t: 'No. Dokumen', b: 1, al: 'center', fill: GREY }]);
+        row([{ w: CW / 5, t: 'Field Rantau', al: 'center' }, { w: CW / 5, t: '0', al: 'center' }, { w: CW / 5, t: '1', al: 'center' }, { w: CW / 5, t: dmyS(r.date), al: 'center' }, { w: CW / 5, t: r.no, al: 'center' }]);
+        secTitle('1. Informasi Umum Perjalanan');
+        var iw = [62, 80, 80, 92, 60, 70, CW - 62 - 80 - 80 - 92 - 60 - 70];
+        K.y -= 2;
+        row(['Tanggal', 'Lokasi Keberangkatan', 'Lokasi Tujuan', 'Tanggal dan Waktu Keberangkatan', 'Perkiraan Jarak', 'Perkiraan Tanggal Tiba', 'Perkiraan Waktu Tiba'].map(function (t, i) { return { w: iw[i], t: t, b: 1, al: 'center', fill: GREY, sz: 7.5 }; }));
+        row([dmyS(r.date), h.asal, h.tujuan, dmyS(h.tglBerangkat) + ' ' + (h.jamBerangkat || ''), (r.jmp.km || '') + ' KM', dmyS(h.tglTiba), h.jamTiba].map(function (t, i) { return { w: iw[i], t: t, al: 'center', sz: 8 }; }));
+        secTitle('2. Informasi Kendaraan');
+        var vw = [CW * 0.32, CW * 0.18, CW * 0.26, CW * 0.24];
+        row([{ w: vw[0], t: 'Kategori Kendaraan', b: 1, fill: GREY }, { w: CW - vw[0], t: (h.kategori === 'Penumpang' ? '[V] Kendaraan Penumpang   [ ] Kendaraan Berat' : '[ ] Kendaraan Penumpang   [V] Kendaraan Berat') }]);
+        row(['Jenis/Merk Kendaraan', 'Nomor Polisi', 'Nomor Lambung/Mobil Kendaraan', 'Jumlah Penumpang'].map(function (t, i) { return { w: vw[i], t: t, b: 1, al: 'center', fill: GREY, sz: 8 }; }));
+        row([h.jenis, h.nopol, h.unit, h.penumpang].map(function (t, i) { return { w: vw[i], t: t, al: 'center' }; }));
+        secTitle('3. Informasi Pengemudi');
+        row([{ w: CW * 0.4, t: 'Nama Pengemudi & Nomor Kontrak Pengemudi', b: 1, fill: GREY, sz: 8 }, { w: CW * 0.3, t: 'Tgl. terakhir Defensive Driving Training', b: 1, fill: GREY, al: 'center', sz: 8 }, { w: CW * 0.3, t: 'Tgl. terakhir Evaluasi Perilaku Mengemudi', b: 1, fill: GREY, al: 'center', sz: 8 }]);
+        row([{ w: CW * 0.4, t: h.driver + (h.kontrak ? ' · ' + h.kontrak : '') }, { w: CW * 0.3, t: r.jmp.ddt ? dmyS(r.jmp.ddt) : '', al: 'center' }, { w: CW * 0.3, t: r.jmp.eval ? dmyS(r.jmp.eval) : '', al: 'center' }]);
+        secTitle('4. Penilaian Risiko Perjalanan');
+        var rw = [CW * 0.32, CW * 0.52, CW * 0.16];
+        row([{ w: rw[0], t: 'Aspek', b: 1, fill: GREY }, { w: rw[1], t: 'Penilaian', b: 1, fill: GREY }, { w: rw[2], t: 'Nilai', b: 1, al: 'center', fill: GREY }]);
+        JMP.forEach(function (x) { var i = r.jmp.s[x.k], o = i != null && i !== '' ? x.o[+i] : null; row([{ w: rw[0], t: x.k + '. ' + x.t }, { w: rw[1], t: o ? o[0] : '' }, { w: rw[2], t: o ? String(o[1]) : '', al: 'center', b: 1 }]); });
+        var catCol = jt.cat === 'Tinggi' ? [192, 0, 0] : jt.cat === 'Sedang' ? [255, 217, 102] : [112, 173, 71];
+        row([{ w: rw[0] + rw[1], t: 'Jumlah Nilai Risiko — Kategori Evaluasi: ' + jt.cat.toUpperCase() + ' (Tinggi > 27 · Sedang 19–27 · Rendah < 19)', b: 1 }, { w: rw[2], t: String(jt.total), al: 'center', b: 1, fill: catCol, color: jt.cat === 'Tinggi' ? [255, 255, 255] : [0, 0, 0] }]);
+        secTitle('Langkah Mitigasi');
+        var ps2 = pjiSummary(r.pji), mw = [24, CW * 0.48, CW - 24 - CW * 0.48];
+        var spd = SPEED.filter(function (sp) { return (r.jmp.mit.speed || {})[sp[0]]; }).map(function (sp) { return sp[1] + ': ' + r.jmp.mit.speed[sp[0]] + ' km/jam'; }).join('; ');
+        [['1', 'Inspeksi Kondisi Kendaraan', ps2.t ? 'Tidak Layak (' + ps2.t + ' butir F004 Tidak)' : 'Layak'], ['2', 'Pengukuran jarak aman kendaraan berdasarkan kepadatan jalan', r.jmp.mit.jarakAman || ''], ['3', 'Pengukuran kontrol batasan kecepatan sesuai estimasi kelas jalan yang akan dilewati', spd || '-'], ['4', 'Pengemudi cadangan', r.jmp.mit.cadangan || 'Tidak Perlu'], ['5', 'Langkah mitigasi lainnya (bila ada)', r.jmp.mit.lain || '-']].forEach(function (x) {
+          row([{ w: mw[0], t: x[0], al: 'center' }, { w: mw[1], t: x[1] }, { w: mw[2], t: x[2] }]);
+        });
+        K.y += 8;
+        secTitle('Otorisasi Persetujuan');
+        var ow = [CW * 0.22, CW * 0.18, CW * 0.3, CW * 0.3];
+        row(['Kategori Evaluasi', 'Jumlah Nilai Risiko', 'Kendaraan Penumpang', 'Kendaraan Berat'].map(function (t, i) { return { w: ow[i], t: t, b: 1, al: 'center', fill: GREY }; }));
+        [['Tinggi', '> 27', 'Manager Lini Fungsi Pengguna', 'Field Manager / General Manager'], ['Sedang', '19 - 27', 'Assistant Manager / Setara', 'Field Manager / General Manager'], ['Rendah', '< 19', 'Assistant Manager / Setara', 'Site Controller (SC)']].forEach(function (x) {
+          var on = x[0] === jt.cat;
+          row(x.map(function (t, i) { return { w: ow[i], t: (i === 0 && on ? '> ' : '') + t, al: 'center', b: on, fill: on ? [255, 244, 214] : null }; }));
+        });
+        K.y += 12;
+        signBoxes([{ label: 'Pengemudi', name: h.driver }, { label: 'Fungsi Pengguna', name: '' }], 360);
+        if (r.jmpStatus === ST.ok) { font(7.5, 'italic'); doc.setTextColor(90); need(10); doc.text('JMP disetujui sistem oleh ' + r.jmpBy + ' · ' + fmtTime(r.jmpAt) + ' — tanda tangan Pengemudi & Fungsi Pengguna dibubuhkan manual.', L, K.y + 8); doc.setTextColor(0); K.y += 12; }
+      }
+
+      // ---- F003 ----
+      K.sz = 8; K.pd = 3;
+      var d3 = { lamp: 'Lampiran 5', f: 'F003', title: 'DAFTAR PERIKSA PENGELOLAAN KESELAMATAN TRANSPORTASI DI DARAT', sub: '(LAND TRANSPORTATION SAFETY)', draft: draftMain };
+      docs.push(d3); startDoc(d3, false);
+      font(7.5, 'normal');
+      wrap('Panduan: Pengemudi/Operator memastikan semua tindakan pengendalian/safeguards dilakukan/tersedia. Pemilik Pekerjaan memverifikasi kelengkapan dan efektivitas tindakan pengendalian. Pemilik Pekerjaan mencatatkan pembelajaran atau temuan untuk perbaikan jika ada. Pengemudi/Operator dan/atau Pemilik Pekerjaan menghentikan pekerjaan jika ada tindakan pengendalian yang tidak dilakukan atau perubahan yang belum dikelola. Safe-Work Check dilakukan sebelum atau ketika bekerja.', CW).forEach(function (t) { need(10); doc.text(t, L, K.y + 8); K.y += 9; });
+      K.y += 6;
+      var lw = [130, CW - 130 - 120, 60, 60], OR = [237, 125, 49];
+      row([{ w: lw[0], t: 'Tindakan Pengendalian', b: 1, al: 'center', fill: DARK, color: [255, 255, 255] }, { w: lw[1], t: 'Panduan untuk mengkonfirmasi setiap tindakan pengendalian', b: 1, al: 'center', fill: DARK, color: [255, 255, 255] }, { w: 120, t: 'Verifikator', b: 1, al: 'center', fill: OR, color: [255, 255, 255] }]);
+      row([{ w: lw[0], t: '', fill: DARK }, { w: lw[1], t: '', fill: DARK }, { w: 60, t: 'Pengemudi/ Operator', it: 1, al: 'center', fill: OR, color: [255, 255, 255], sz: 7.5 }, { w: 60, t: 'Pemilik Pekerjaan', it: 1, al: 'center', fill: OR, color: [255, 255, 255], sz: 7.5 }]);
+      LTS.forEach(function (x, i) {
+        row([{ w: lw[0], t: (i + 1) + '. ' + x[0], sz: 8 }, { w: lw[1], t: x[1], sz: 7.5 }, { w: 60, t: r.lts.c[i + 1] ? 'V' : '', al: 'center', b: 1 }, { w: 60, t: r.status === ST.ok ? 'V' : '', al: 'center', b: 1 }]);
+      });
+      K.y += 6;
+      row([{ w: CW, t: 'Catatan pembelajaran atau temuan untuk perbaikan', b: 1, fill: DARK, color: [255, 255, 255] }]);
+      row([{ w: CW, t: r.lts.cat || ' ' }], { min: 40 });
+      var tw = [CW * 0.19, CW * 0.15, CW * 0.16, CW * 0.19, CW * 0.15, CW * 0.16];
+      row(['Nama Pengemudi/ Operator', 'Tanda tangan', 'Tanggal & waktu', 'Nama Pemilik Pekerjaan', 'Tanda tangan', 'Tanggal & waktu'].map(function (t, i) { return { w: tw[i], t: t, b: 1, al: 'center', fill: DARK, color: [255, 255, 255], sz: 7.5 }; }));
+      var ySig = K.y;
+      row([{ w: tw[0], t: h.driver, al: 'center' }, { w: tw[1], t: '' }, { w: tw[2], t: crDate, al: 'center', sz: 7.5 }, { w: tw[3], t: apName, al: 'center' }, { w: tw[4], t: '' }, { w: tw[5], t: apDate, al: 'center', sz: 7.5 }], { min: 46 });
+      if (sign) { try { pass().placeSign(doc, sign, L + tw[0] + tw[1] / 2, ySig + 42, tw[1] - 8, 38); } catch (e) { /* abaikan */ } }
+      if (ap && ap.img) { try { pass().placeSign(doc, ap.img, L + tw[0] + tw[1] + tw[2] + tw[3] + tw[4] / 2, ySig + 42, tw[4] - 8, 38); } catch (e) { /* abaikan */ } }
+      row([{ w: CW * 0.34, t: 'Pekerjaan dan lokasi yang diperiksa', b: 1, fill: DARK, color: [255, 255, 255] }, { w: CW * 0.66, t: r.lts.lokasi || '' }]);
+
+      // ---- footer + DRAFT per halaman ----
+      var total = doc.getNumberOfPages();
+      K.pages.forEach(function (p) {
+        doc.setPage(p.n);
+        font(7, 'italic'); doc.setTextColor(110);
+        doc.text(r.no + ' · dibuat ' + (r.createdBy || me()) + ' ' + crDate + (r.approvedBy ? ' · approve ' + r.approvedBy + ' ' + apDate : '') + (p.d.f === 'F002' && r.jmpBy ? ' · JMP approve ' + r.jmpBy + ' ' + fmtTime(r.jmpAt) : ''), L, H - 26);
+        doc.text('Halaman ' + p.n + ' dari ' + total + ' · Material Warehouse & Heavy Transport — Field Rantau', L, H - 16);
+        doc.setTextColor(0);
+        if (p.d.draft) { doc.setTextColor(215, 60, 60); font(p.d.draft.length > 28 ? 24 : 36, 'bold'); doc.text(p.d.draft, W / 2, H / 2, { align: 'center', angle: 30 }); doc.setTextColor(0); }
+      });
+      return doc;
+    }
+    async function downloadPdf(r) {
+      loading('Membuat PDF…');
+      try {
+        var sign = null;
+        if (r.id && r.id !== 'draft') { var T = await loadTtd(monthOf(r.date)).catch(function () { return {}; }); sign = T[r.id] || null; } else sign = r.sign || null;
+        var doc = await buildPdf(r, sign);
+        doc.save('Checklist_' + String(r.no || 'DRAFT').replace(/[\/\\\s]+/g, '_') + '_' + String(r.h.unit || '').replace(/[\/\\\s]+/g, '_') + '.pdf');
+      } catch (e) { console.error(e); toast('Gagal membuat PDF: ' + e.message, true); }
+      finally { loading(false); }
+    }
+    function previewForm() {
+      var f = clone(C.form), need = jmpNeed(f);
+      var r = Object.assign(f, { id: 'draft', no: f.no || 'DRAFT', status: '', jmpNeed: need.length > 0, jmpWhy: need, jmpStatus: need.length ? ST.pending : null, createdBy: f.createdBy || me(), createdAt: f.createdAt || new Date().toISOString() });
+      downloadPdf(r);
+    }
+
+    // ---------- event ----------
+    document.addEventListener('click', function (e) {
+      if (ctx.route() !== 'angber-cek') return;
+      var b = e.target.closest('[data-ckv]');
+      if (b && C.form) {
+        var name = b.getAttribute('data-ckv'), v = b.getAttribute('data-v');
+        if (name.indexOf('pji.') === 0) C.form.pji.a[name.slice(4)] = v;
+        else if (name.indexOf('esc.') === 0) C.form.pja.esc[name.slice(4)] = v;
+        var redrawNeeded = name.indexOf('esc.') === 0;
+        if (redrawNeeded) { redraw(); return; }
+        var box = b.parentNode; box.querySelectorAll('.cek-b').forEach(function (x) { x.className = 'cek-b'; }); b.className = 'cek-b on v-' + v;
+        var rowEl = b.closest('.cek-pji-row'); if (rowEl) { rowEl.classList.toggle('bad', v === 'T'); rowEl.classList.remove('blank'); var ki = rowEl.querySelector('.cek-ket'); if (ki) ki.placeholder = 'Keterangan' + (v === 'T' ? ' (wajib)' : ''); }
+        saveDraft(); return;
+      }
+      var a = e.target.closest('[data-ck]');
+      if (!a) return;
+      var act = a.getAttribute('data-ck'), id = a.getAttribute('data-id');
+      if (a.tagName !== 'A') e.preventDefault();
+      if (act === 'tab') { C.filt = a.getAttribute('data-v'); renderList(); }
+      else if (act === 'refresh') { C.months = {}; renderList(true); }
+      else if (act === 'pick') {
+        var t = (C.trips || []).filter(function (x) { return x.id === id; })[0]; if (!t) return;
+        if (a.getAttribute('data-done') && !confirm('Armada ini sudah punya checklist. Buat checklist lagi (mis. shift berikutnya)?')) return;
+        C.form = blankForm(t); drawForm(); window.scrollTo(0, 0);
+      }
+      else if (act === 'discard') { if (confirm('Batalkan isian ini & pilih armada lain?')) { C.form = null; clearDraft(); renderNew(); } }
+      else if (act === 'back') { if (C.form && C.form.id) C.form = null; }
+      else if (act === 'pji-all') { PJI_KEYS.forEach(function (k) { if (!C.form.pji.a[k[0]]) C.form.pji.a[k[0]] = 'Y'; }); redraw(); }
+      else if (act === 'esc-none') { ESC.forEach(function (t, i) { if (!C.form.pja.esc[i + 1]) C.form.pja.esc[i + 1] = 'T'; }); redraw(); }
+      else if (act === 'lts-all') { for (var i = 1; i <= 8; i++) C.form.lts.c[i] = true; redraw(); }
+      else if (act === 'seg-add') { C.form.pja.seg.push({ r: '', b: '', a: '', k: '', d: '' }); redraw(); }
+      else if (act === 'seg-del') { C.form.pja.seg.splice(+a.getAttribute('data-i'), 1); redraw(); }
+      else if (act === 'sign-clear') { C.form.sign = null; saveDraft(); redraw(); }
+      else if (act === 'submit') submit();
+      else if (act === 'preview') previewForm();
+      else if (act === 'pdf') { var r = find(id); if (r) downloadPdf(r); }
+      else if (act === 'approve') approve(id);
+      else if (act === 'approve-jmp') approveJmp(id);
+      else if (act === 'reject') reject(id);
+      else if (act === 'delete') remove(id);
+    });
+    document.addEventListener('input', function (e) {
+      if (ctx.route() !== 'angber-cek' || !C.form) return;
+      var t = e.target;
+      if (t.hasAttribute && t.hasAttribute('data-ckf')) { onField(t.getAttribute('data-ckf'), t.value); saveDraft(); }
+    });
+    document.addEventListener('change', function (e) {
+      if (ctx.route() !== 'angber-cek') return;
+      var t = e.target;
+      if (t.id === 'ckMonth') { C.month = t.value || null; renderList(); return; }
+      if (t.id === 'ckTripDate') { C.tripDate = t.value || today(); renderNew(); return; }
+      if (!C.form) return;
+      if (t.hasAttribute('data-ckc')) { C.form.lts.c[t.getAttribute('data-ckc')] = t.checked; t.closest('.cek-lts').classList.toggle('on', t.checked); saveDraft(); return; }
+      if (t.hasAttribute('data-ckf')) {
+        var n = t.getAttribute('data-ckf');
+        onField(n, t.value); saveDraft();
+        if (REDRAW[n] || n.indexOf('jmps.') === 0) redraw();
+      }
+    });
+
+    function pendingCount() {
+      var n = 0;
+      Object.keys(C.months).forEach(function (m) { (C.months[m] || []).forEach(function (r) { if ((r.status === ST.pending && canApprove()) || (r.jmpNeed && r.jmpStatus === ST.pending && canJmp())) n++; }); });
+      return n;
+    }
+    return { render: render, pendingCount: pendingCount, reset: function () { C.months = {}; C.ttd = {}; C.form = null; } };
+  };
+})(typeof window !== 'undefined' ? window : this);
