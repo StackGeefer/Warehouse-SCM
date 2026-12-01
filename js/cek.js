@@ -240,7 +240,7 @@
       var mySign = pass().signs && pass().signs() && pass().signs().users[S.user.id];
       v.innerHTML =
         '<div class="card card-pad cek-intro"><div><b>Alur TKO B8-079:</b> Operator/HSSE mengisi dari <b>Riwayat Armada</b> → satu kali isi menghasilkan <b>F004</b> Pre-Journey Inspection, <b>F001</b> Pre-Journey Assessment, <b>F003</b> Daftar Periksa LTS (+ <b>F002 JMP</b> bila wajib) → ' +
-        '<b>Mandor</b> (Pemilik Pekerjaan) / Owner / Co-Owner approve sekaligus — tanda tangan tertempel otomatis. JMP di-approve <b>Owner / Co-Owner</b> (tanda tangan Fungsi Pengguna manual; approve menghapus tanda DRAFT).</div></div>' +
+        '<b>Mandor</b> (Pemilik Pekerjaan) / Owner / Co-Owner approve sekaligus — tanda tangan tertempel otomatis. JMP di-approve <b>Owner / Co-Owner</b> — tanda tangan yang meng-approve otomatis tertempel sebagai <b>Fungsi Pengguna</b>.</div></div>' +
         (canApprove() && pass().signs && pass().signs() && !mySign ? '<div class="card card-pad remind-card">Anda belum mengatur <b>nama &amp; tanda tangan</b>. Atur di <a href="#/pengaturan">Pengaturan → Tanda tangan &amp; profil penyetuju</a> agar tertempel sebagai Pemilik Pekerjaan saat approve.</div>' : '') +
         '<div class="card card-pad toolbar" style="margin:14px 0">' + tabs.map(function (t) {
           return '<span class="chip-toggle' + (C.filt === t[0] ? ' on' : '') + '" data-ck="tab" data-v="' + esc(t[0]) + '">' + esc(t[0]) + ' <b>' + t[1] + '</b></span>';
@@ -531,8 +531,11 @@
     }
     async function approveJmp(id) {
       var r = find(id); if (!r || !canJmp()) return;
+      await pass().load().catch(function () {});
+      var sgj = pass().signs().users[S.user.id];
+      if (!sgj || !sgj.img) { toast('Atur nama & tanda tangan Anda dulu di Pengaturan → Tanda tangan & profil penyetuju', true); return; }
       var jt = jmpTotal(r.jmp);
-      if (!confirm('Approve JMP ' + r.no + ' — risiko ' + jt.cat + ' (' + jt.total + ')?\n\nTanda tangan Pengemudi & Fungsi Pengguna di JMP tetap kosong (ditandatangani manual); approve hanya menghapus tanda DRAFT.')) return;
+      if (!confirm('Approve JMP ' + r.no + ' — risiko ' + jt.cat + ' (' + jt.total + ')?\n\nTanda tangan Anda tertempel otomatis sebagai Fungsi Pengguna, dan tanda DRAFT di JMP hilang.')) return;
       loading('Approve JMP…');
       try {
         var at = new Date().toISOString();
@@ -762,8 +765,10 @@
           row(x.map(function (t, i) { return { w: ow[i], t: (i === 0 && on ? '> ' : '') + t, al: 'center', b: on, fill: on ? [255, 244, 214] : null }; }));
         });
         K.y += 12;
-        signBoxes([{ label: 'Pengemudi', name: h.driver }, { label: 'Fungsi Pengguna', name: '' }], 360);
-        if (r.jmpStatus === ST.ok) { font(7.5, 'italic'); doc.setTextColor(90); need(10); doc.text('JMP disetujui sistem oleh ' + r.jmpBy + ' · ' + fmtTime(r.jmpAt) + ' — tanda tangan Pengemudi & Fungsi Pengguna dibubuhkan manual.', L, K.y + 8); doc.setTextColor(0); K.y += 12; }
+        // Fungsi Pengguna = Owner / Co-Owner yang meng-approve JMP (tanda tangan otomatis)
+        var fp = r.jmpStatus === ST.ok && r.jmpById ? signs[r.jmpById] : null;
+        signBoxes([{ label: 'Pengemudi', name: h.driver, img: sign, date: crDate },
+          { label: 'Fungsi Pengguna', name: fp ? (fp.full || fp.name) : (r.jmpStatus === ST.ok ? r.jmpBy : ''), img: fp && fp.img, date: r.jmpStatus === ST.ok ? fmtTime(r.jmpAt) : '' }], 360);
       }
 
       // ---- F003 ----
