@@ -51,7 +51,7 @@
   };
 
   // Repo GitHub tempat data website disimpan (bisa diganti di Pengaturan)
-  var APP_VERSION = '20261201i'; // samakan dengan ?v= di index.html setiap rilis
+  var APP_VERSION = '20261201j'; // samakan dengan ?v= di index.html setiap rilis
   var DEFAULT_REPO = 'StackGeefer/Warehouse-SCM';
   var GH_BRANCH = 'main';
   var RECENT_MS = 15 * 60 * 1000;
@@ -1497,7 +1497,7 @@
     if (!Cek) Cek = window.CekModule({
       S: S, esc: esc, toast: toast, loading: loading, route: function () { return currentRoute().name; }, routeArg: function () { return currentRoute().arg; },
       isOwner: isOwner, canApprove: canFleet, canCreate: function () { return canFleet() || isFleetFiller(); }, canReview: function () { return isHsse() || isOwner(); },
-      users: function () { return S.users || []; }, pass: passMod, fleet: fleet, audit: logDelete
+      users: function () { return S.users || []; }, pass: passMod, fleet: fleet, audit: logDelete, loadExcelJS: Exporter.loadExcelJS
     });
     return Cek;
   }
