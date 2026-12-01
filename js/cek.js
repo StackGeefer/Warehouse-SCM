@@ -345,7 +345,7 @@
       var done = {};
       (C.months[monthOf(C.tripDate)] || []).forEach(function (r) { if (r.tripId && !isUnit(r)) done[r.tripId] = r.no; });
       C.trips = trips;
-      v.innerHTML = '<div class="card card-pad"><div class="toolbar"><a class="btn sm" href="#/angber-cek">← Daftar</a><h3 style="margin:0">Create Checklist — pilih armada yang jalan</h3></div>' +
+      v.innerHTML = '<div class="card card-pad"><div class="toolbar"><a class="btn sm" href="#/angber-cek" data-ck="back">← Daftar</a><h3 style="margin:0">Create Checklist — pilih armada yang jalan</h3></div>' +
         '<p class="small muted">Checklist perjalanan (F001, F003 &amp; JMP bila wajib) dibuat saat unit akan jalan — pilih dari <b>Reservasi / Riwayat Armada</b> yang dibuat Mandor (termasuk perjalanan non-rutin).</p>' +
         '<label class="fleet-fld" style="max-width:220px"><span>Tanggal</span><input class="input" type="date" id="ckTripDate" value="' + esc(C.tripDate) + '"></label></div>' +
         (trips.length ? '<div class="cek-trips">' + trips.map(function (t) {
@@ -359,15 +359,20 @@
       if (!canCreate()) { location.hash = '#/angber-cek'; return; }
       var dr = loadDraft('unit');
       if (dr && !C.form) C.form = dr;
-      if (C.form && !C.form.id && C.form.type === 'unit') return drawForm();
-      C.unitDate = C.unitDate || today();
       var v = view();
+      if (C.form && !C.form.id && C.form.type === 'unit') {
+        v.innerHTML = '<div class="card card-pad muted">Memuat daftar armada…</div>';
+        await ctx.fleet().loadMaster().catch(function () {});
+        if (ctx.routeArg() === 'unit') drawForm();
+        return;
+      }
+      C.unitDate = C.unitDate || today();
       v.innerHTML = '<div class="card card-pad muted">Memuat daftar armada…</div>';
       var units = [];
       try { units = ((await ctx.fleet().loadMaster()).units || []); await loadMonth(monthOf(C.unitDate), true); }
       catch (e) { v.innerHTML = '<div class="card card-pad"><b>Gagal memuat</b><div class="small muted">' + esc(e.message) + '</div></div>'; return; }
       C.units = units;
-      v.innerHTML = '<div class="card card-pad"><div class="toolbar"><a class="btn sm" href="#/angber-cek">← Daftar</a><h3 style="margin:0">Create Unit Inspection — pilih unit</h3></div>' +
+      v.innerHTML = '<div class="card card-pad"><div class="toolbar"><a class="btn sm" href="#/angber-cek" data-ck="back">← Daftar</a><h3 style="margin:0">Create Unit Inspection — pilih unit</h3></div>' +
         '<p class="small muted">F004 Pre-Journey Inspection <b>wajib setiap hari untuk setiap unit</b>, unit jalan atau tidak.</p>' +
         '<label class="fleet-fld" style="max-width:220px"><span>Tanggal</span><input class="input" type="date" id="ckUnitDate" value="' + esc(C.unitDate) + '"></label></div>' +
         (units.length ? '<div class="cek-trips">' + units.map(function (u) {
@@ -386,6 +391,7 @@
       if (!r) { v.innerHTML = '<div class="card card-pad">Checklist tidak ditemukan. <a href="#/angber-cek">Kembali</a></div>'; return; }
       if (!C.form || C.form.id !== id) {
         C.form = clone(r); C.form.origMonth = monthOf(r.date);
+        if (isUnit(r)) await ctx.fleet().loadMaster().catch(function () {});
         var tt = await loadTtd(monthOf(r.date)).catch(function () { return {}; });
         C.form.sign = tt[id] || null;
       }
@@ -520,6 +526,8 @@
       drivers.filter(function (d) { return String(d.type || '').toLowerCase() === type; }).forEach(function (d) { add(d.name); });
       drivers.forEach(function (d) { add(d.name); });
       units.forEach(function (x) { add(x.driver); });
+      if (!f.h.driver && !f.h.driverManual && u.driver) f.h.driver = u.driver;
+      if (!names.length) return inp('h.driver', f.h.driver, 'Ketik nama operator / pengemudi');
       if (f.h.driver && !seen[f.h.driver.toLowerCase()]) f.h.driverManual = true;
       if (f.h.driverManual) return inp('h.driver', f.h.driver, 'Ketik nama operator / pengemudi') + '<a href="#" class="small" data-ck="drv-list">← pilih dari daftar</a>';
       return '<select class="select" data-ckf="h.driver">' + (f.h.driver ? '' : '<option value="" selected>— pilih —</option>') + names.map(function (n) { return '<option' + (n === f.h.driver ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') +
@@ -1105,7 +1113,11 @@
         C.form = blankForm(t); drawForm(); window.scrollTo(0, 0);
       }
       else if (act === 'discard') { var kd = C.form && isUnit(C.form) ? 'unit' : 'trip'; if (confirm('Batalkan isian ini & pilih ' + (kd === 'unit' ? 'unit' : 'armada') + ' lain?')) { C.form = null; clearDraft(kd); if (kd === 'unit') renderUnitNew(); else renderNew(); } }
-      else if (act === 'back') { if (C.form && C.form.id) C.form = null; }
+      else if (act === 'back') {
+        e.preventDefault();
+        if (C.form && C.form.id) C.form = null;
+        if (location.hash === '#/angber-cek') renderList(); else location.hash = '#/angber-cek';
+      }
       else if (act === 'pji-all') { PJI_KEYS.forEach(function (k) { if (!C.form.pji.a[k[0]]) C.form.pji.a[k[0]] = 'Y'; }); redraw(); }
       else if (act === 'esc-none') { ESC.forEach(function (t, i) { if (!C.form.pja.esc[i + 1]) C.form.pja.esc[i + 1] = 'T'; }); redraw(); }
       else if (act === 'lts-all') { for (var i = 1; i <= 8; i++) C.form.lts.c[i] = true; redraw(); }
