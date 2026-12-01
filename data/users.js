@@ -31,16 +31,6 @@ window.MW_USERS = [
   "ak": "XwLzo4cDsSK1T6vuDmzvQxxpgc8kzpytIiufE7kIydD0ad0E8MFiHo7rVA3NkhCv"
  },
  {
-  "id": "f0b23ff080cc6dd66b8d628563c79bc92e1189e6308e3583d1bcb822f0c2a9ae",
-  "name": "Angkutan",
-  "role": "angkutan",
-  "salt": "60lBlnduajVlThUSJtf/aQ==",
-  "iv": "4NVsi8uWeFeodtvz",
-  "wk": "Ch+z8NcfNb4S0R6+J4WiP+w7XbxOGXIxLNIJzz6XJvsQzzQiwfZHDF5WqSnfIW2t",
-  "aiv": "wqMX7rVQffH0F4mg",
-  "ak": "XRudp7waYP+x8fCcYLz41eU+SEcBTv1qhOSOxcV2BMi+7IiwPQ7kNR5J6PYT2Ma8"
- },
- {
   "id": "389a331fc38e25e55e9b13fd8261730b1050980b890f8a243e4e3aac384110e5",
   "name": "Receiving",
   "role": "receiving",
@@ -49,6 +39,16 @@ window.MW_USERS = [
   "wk": "DC5G9EmRcrXBkflUjFsU20NdoONxPpjyUjKhXO5kJxJUYKXVjfNN9dLqC9VpdZ6w",
   "aiv": "pbjwNqhyZGktfjlf",
   "ak": "E0dH8UaB9PmKmK+vk+8PCi6lAdK0u9Bicmai6DyDrRvGjxnDVj3vGZcgkmO6c0IM"
+ },
+ {
+  "id": "f0b23ff080cc6dd66b8d628563c79bc92e1189e6308e3583d1bcb822f0c2a9ae",
+  "name": "Angkutan",
+  "role": "angkutan",
+  "salt": "60lBlnduajVlThUSJtf/aQ==",
+  "iv": "4NVsi8uWeFeodtvz",
+  "wk": "Ch+z8NcfNb4S0R6+J4WiP+w7XbxOGXIxLNIJzz6XJvsQzzQiwfZHDF5WqSnfIW2t",
+  "aiv": "wqMX7rVQffH0F4mg",
+  "ak": "XRudp7waYP+x8fCcYLz41eU+SEcBTv1qhOSOxcV2BMi+7IiwPQ7kNR5J6PYT2Ma8"
  },
  {
   "id": "fd01c6db1f7c04da45c3cb9c14371f5c477043dc4db0ac6ee40d1177e2ba70ee",
