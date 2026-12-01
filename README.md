@@ -231,3 +231,9 @@ Di bawah kolom **Call RO** selalu tampil saran: `pemakaian/bulan × (cover + lea
 - Approval: F004 + F001 + F003 sekali approve oleh **Mandor** (Pemilik Pekerjaan) / Owner / Co-Owner — tanda tangan tertempel. **JMP** di-approve Owner / Co-Owner — tanda tangan yang meng-approve otomatis tertempel sebagai Fungsi Pengguna (Pengemudi: tanda tangan di layar).
 - Tanda tangan pengemudi di layar (opsional). Pembuat & jam tercatat di setiap dokumen. PDF gabungan semua dokumen.
 - Data: `data/fleet/cek/YYYY-MM.js` (+ `-ttd.js` tanda tangan pengemudi), terenkripsi.
+
+### Checklist Inspection — alur Review HSSE & Unit Inspection harian
+- Role **HSSE**: bisa mengisi seperti Operator + **Reviewer** (tanda tangan di layar saat review).
+- Alur: Operator/HSSE buat → **Menunggu Review HSSE** → **Menunggu Approval** (Mandor / Owner / Co-Owner) → Disetujui.
+- TTD pejabat yang tertempel saat approve (siapa pun yang klik, termasuk Mandor): **tanggal dokumen ganjil → Owner Utama, genap → Co-Owner** (Co-Owner teratas di daftar Pengguna yang punya tanda tangan). Reviewer HSSE tertempel sebelum pejabat.
+- Dua pilihan: **Create Unit Inspection** (F004, wajib setiap hari untuk setiap unit — jalan atau tidak; ada rekap unit yang belum diinspeksi hari ini) dan **Create Checklist** (F001 + F003 + JMP bila wajib, dari Reservasi/Riwayat Armada saat unit jalan).

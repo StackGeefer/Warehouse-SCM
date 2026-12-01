@@ -13,8 +13,9 @@
 (function (root) {
   'use strict';
   var DIR = 'data/fleet/cek/';
-  var ST = { pending: 'Menunggu Approval', ok: 'Disetujui', no: 'Ditolak' };
-  var ST_CLS = { 'Menunggu Approval': 'warn', 'Disetujui': 'ok', 'Ditolak': 'bad' };
+  // Alur: dibuat Operator/HSSE -> Review HSSE (tanda tangan reviewer) -> Approval Mandor / Owner / Co-Owner
+  var ST = { review: 'Menunggu Review HSSE', pending: 'Menunggu Approval', ok: 'Disetujui', no: 'Ditolak' };
+  var ST_CLS = { 'Menunggu Review HSSE': 'warn', 'Menunggu Approval': 'warn', 'Disetujui': 'ok', 'Ditolak': 'bad' };
   var BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
   var TKO = 'TKO No. B8-079/PHE04000/2026-S9';
   var DRAFT_KEY = 'mw:cek-draft:';
@@ -91,7 +92,7 @@
 
   root.CekModule = function (ctx) {
     var S = ctx.S, esc = ctx.esc, toast = ctx.toast, loading = ctx.loading;
-    var C = S.cek = { months: {}, ttd: {}, filt: ST.pending, month: null, form: null, trips: null, tripDate: null };
+    var C = S.cek = { months: {}, ttd: {}, filt: null, kind: '', month: null, form: null, trips: null, tripDate: null, unitDate: null };
 
     function $(s) { return document.querySelector(s); }
     function view() { return document.getElementById('view'); }
@@ -107,6 +108,20 @@
     function canCreate() { return ctx.canCreate(); }       // Operator, Mandor, Owner, Co-Owner
     function canApprove() { return ctx.canApprove(); }     // Mandor, Owner, Co-Owner
     function canJmp() { return ctx.isOwner(); }            // Owner, Co-Owner
+    function canReview() { return ctx.canReview(); }       // HSSE (+ Owner / Co-Owner)
+    function isUnit(r) { return r.type === 'unit'; }
+    function hasPji(r) { return r.type === 'unit' || (!r.type && r.pji); }   // checklist lama memuat F004
+    function defaultTab() { return canReview() && !ctx.isOwner() ? ST.review : canApprove() ? ST.pending : 'Semua'; }
+    // Tanda tangan pejabat yang tertempel saat approve (siapa pun yang klik approve, termasuk Mandor):
+    // tanggal dokumen GANJIL -> Owner Utama, GENAP -> Co-Owner (Co-Owner teratas di daftar Pengguna yang punya tanda tangan)
+    function pejabat(date, signs) {
+      var users = ctx.users() || [], day = +String(date || '').slice(8, 10) || 1;
+      var withSign = function (u) { return u && signs[u.id] && signs[u.id].img; };
+      var owner = users.filter(function (u) { return u.role === 'owner'; })[0];
+      var co = users.filter(function (u) { return u.role === 'coowner' && withSign(u); })[0];
+      var pick = day % 2 === 1 ? (withSign(owner) ? owner : co) : (co || (withSign(owner) ? owner : null));
+      return pick ? { id: pick.id, sg: signs[pick.id], role: pick.role } : null;
+    }
     function badge(st) { return '<span class="badge ' + (ST_CLS[st] || '') + '">' + esc(st) + '</span>'; }
     function clone(o) { return JSON.parse(JSON.stringify(o)); }
     function mpath(m) { return DIR + m + '.js'; }
@@ -190,11 +205,19 @@
     }
 
     // ---------- form baru dari Riwayat Armada ----------
+    // Unit Inspection (F004): wajib setiap hari untuk setiap unit, jalan atau tidak
+    function blankUnit(u, date) {
+      return {
+        id: null, type: 'unit', date: date || today(),
+        h: { unit: u.id || '', nopol: u.nopol || '', jenis: u.type || '', kategori: 'Berat', driver: u.driver || '', divisi: '', dept: '' },
+        pji: { a: {}, k: {}, cat: '' }
+      };
+    }
     function blankForm(trip) {
       var t = trip || {};
       var helpers = t.helper ? 1 : 0;
       return {
-        id: null, tripId: t.id || '', date: t.date || today(),
+        id: null, type: 'trip', tripId: t.id || '', date: t.date || today(),
         trip: t.id ? { no: t.no || '', program: t.program || '', unit: t.unit || '', jenis: t.jenis || '', fungsi: t.fungsi || '', user: t.user || '', barang: t.barang || '', tonase: t.tonase == null ? '' : t.tonase } : null,
         h: {
           unit: t.unit || '', nopol: t.nopol || '', jenis: t.jenis || '', kategori: 'Berat', driver: t.driver || '', kontrak: '',
@@ -203,22 +226,28 @@
           penumpang: String(helpers), tglBerangkat: t.date || today(), jamBerangkat: '', tglTiba: t.date || today(), jamTiba: '',
           cuaca: 'Cerah', surat: 'Lengkap', jenisPerjalanan: 'Rutin', wilayah: 'Dalam', rute: ''
         },
-        pji: { a: {}, k: {}, cat: '' },
         pja: { seg: [{ r: '', b: '', a: '', k: '', d: '' }], esc: {}, escLain: '' },
         jmp: { km: '', s: {}, ddt: '', eval: '', mit: { jarakAman: '', speed: {}, cadangan: 'Tidak Perlu', lain: '' } },
         lts: { c: {}, cat: '', lokasi: [t.barang, t.tujuan].filter(Boolean).join(' — ') },
         sign: null
       };
     }
-    function draftKey() { return DRAFT_KEY + (S.user ? S.user.id : 'anon'); }
+    function draftKey(kind) { return DRAFT_KEY + (kind || (C.form && C.form.type) || 'trip') + ':' + (S.user ? S.user.id : 'anon'); }
     function saveDraft() { if (!C.form || C.form.id) return; try { localStorage.setItem(draftKey(), JSON.stringify(C.form)); } catch (e) { /* abaikan */ } }
-    function loadDraft() { try { return JSON.parse(localStorage.getItem(draftKey()) || 'null'); } catch (e) { return null; } }
-    function clearDraft() { try { localStorage.removeItem(draftKey()); } catch (e) { /* abaikan */ } }
+    function loadDraft(kind) { try { var d = JSON.parse(localStorage.getItem(draftKey(kind)) || 'null'); return d && (d.type || 'trip') === kind ? d : null; } catch (e) { return null; } }
+    function clearDraft(kind) { try { localStorage.removeItem(draftKey(kind)); } catch (e) { /* abaikan */ } }
+    // Unit Inspection unit ini pada tanggal tsb (untuk JMP mitigasi 1 & info di checklist perjalanan)
+    function unitInsp(unit, date) {
+      var hit = null;
+      (C.months[monthOf(date)] || []).forEach(function (r) { if (isUnit(r) && r.h.unit === unit && r.date === date && r.status !== ST.no && (!hit || r.createdAt > hit.createdAt)) hit = r; });
+      return hit;
+    }
 
     // ================= Halaman =================
     async function render() {
       var arg = ctx.routeArg();
       if (arg === 'baru') return renderNew();
+      if (arg === 'unit') return renderUnitNew();
       if (arg && arg.indexOf('edit-') === 0) return renderEdit(arg.slice(5));
       return renderList();
     }
@@ -229,46 +258,64 @@
       catch (e) { v.innerHTML = '<div class="card card-pad"><b>Gagal memuat</b><div class="small muted">' + esc(e.message) + '</div></div>'; return; }
       if (ctx.route() !== 'angber-cek' || ctx.routeArg()) return;
       var all = allLoaded();
+      if (!C.filt) C.filt = defaultTab();
       var cnt = { jmp: 0 };
       all.forEach(function (r) { cnt[r.status] = (cnt[r.status] || 0) + 1; if (r.jmpNeed && r.jmpStatus === ST.pending) cnt.jmp++; });
-      var tabs = [[ST.pending, cnt[ST.pending] || 0], ['JMP menunggu', cnt.jmp], [ST.ok, cnt[ST.ok] || 0], [ST.no, cnt[ST.no] || 0], ['Semua', all.length]];
+      var tabs = [[ST.review, cnt[ST.review] || 0], [ST.pending, cnt[ST.pending] || 0], ['JMP menunggu', cnt.jmp], [ST.ok, cnt[ST.ok] || 0], [ST.no, cnt[ST.no] || 0], ['Semua', all.length]];
       var list = all.filter(function (r) {
+        if (C.kind === 'unit' && !isUnit(r)) return false;
+        if (C.kind === 'trip' && isUnit(r)) return false;
         if (C.filt === 'Semua') return true;
         if (C.filt === 'JMP menunggu') return r.jmpNeed && r.jmpStatus === ST.pending;
         return r.status === C.filt;
       });
-      var mySign = pass().signs && pass().signs() && pass().signs().users[S.user.id];
-      v.innerHTML =
-        (canApprove() && pass().signs && pass().signs() && !mySign ? '<div class="card card-pad remind-card">Anda belum mengatur <b>nama &amp; tanda tangan</b>. Atur di <a href="#/pengaturan">Pengaturan → Tanda tangan &amp; profil penyetuju</a> agar tertempel sebagai Pemilik Pekerjaan saat approve.</div>' : '') +
-        '<div class="card card-pad toolbar" style="margin:0 0 14px">' + tabs.map(function (t) {
+      var kinds = [['', 'Semua jenis'], ['unit', 'Unit Inspection (F004)'], ['trip', 'Checklist Perjalanan']];
+      v.innerHTML = dailyHtml() +
+        '<div class="card card-pad toolbar" style="margin:0 0 10px">' + tabs.map(function (t) {
           return '<span class="chip-toggle' + (C.filt === t[0] ? ' on' : '') + '" data-ck="tab" data-v="' + esc(t[0]) + '">' + esc(t[0]) + ' <b>' + t[1] + '</b></span>';
+        }).join('') + '</div>' +
+        '<div class="card card-pad toolbar" style="margin:0 0 14px">' + kinds.map(function (k) {
+          return '<span class="chip-toggle' + (C.kind === k[0] ? ' on' : '') + '" data-ck="kind" data-v="' + k[0] + '">' + esc(k[1]) + '</span>';
         }).join('') +
         '<span class="spacer"></span><label class="small muted">Bulan <input class="input sm" type="month" id="ckMonth" value="' + esc(C.month || '') + '" title="Kosong = bulan ini & bulan lalu"></label>' +
         '<button class="btn sm" data-ck="refresh">Muat ulang</button>' +
-        (canCreate() ? '<a class="btn primary" href="#/angber-cek/baru">+ Buat Checklist</a>' : '') + '</div>' +
+        (canCreate() ? '<a class="btn" href="#/angber-cek/unit">+ Create Unit Inspection</a><a class="btn primary" href="#/angber-cek/baru">+ Create Checklist</a>' : '') + '</div>' +
         (list.length ? '<div class="cek-list">' + list.map(cardHtml).join('') + '</div>'
-          : '<div class="card empty"><h3>Belum ada checklist' + (C.filt === 'Semua' ? '' : ' ' + esc(C.filt.toLowerCase())) + '</h3><p>' + (canCreate() ? 'Klik <b>+ Buat Checklist</b>, pilih armada dari Riwayat Armada, lalu isi pemeriksaan sebelum kendaraan keluar.' : 'Checklist dibuat oleh Operator / HSSE.') + '</p></div>');
-      if (canApprove() && pass().load) pass().load().then(function () { if (ctx.route() === 'angber-cek' && !ctx.routeArg() && !document.querySelector('.remind-card')) { var s2 = pass().signs(); if (s2 && !s2.users[S.user.id]) renderList(); } }).catch(function () {});
+          : '<div class="card empty"><h3>Belum ada data' + (C.filt === 'Semua' ? '' : ' ' + esc(C.filt.toLowerCase())) + '</h3><p>' + (canCreate() ? '<b>Create Unit Inspection</b> wajib setiap hari untuk setiap unit (jalan atau tidak). <b>Create Checklist</b> saat unit akan jalan — pilih dari Reservasi Armada.' : 'Dibuat oleh Operator / HSSE.') + '</p></div>');
+      ctx.fleet().loadMaster().then(function () { var d = document.getElementById('ckDaily'); if (d && ctx.route() === 'angber-cek' && !ctx.routeArg()) d.outerHTML = dailyHtml(); }).catch(function () {});
+    }
+    // Kepatuhan harian: unit yang sudah / belum Unit Inspection hari ini
+    function dailyHtml() {
+      var units = ((S.fleet && S.fleet.master && S.fleet.master.units) || []), d = today();
+      if (!units.length) return '<div id="ckDaily"></div>';
+      var done = units.filter(function (u) { return unitInsp(u.id, d); });
+      var miss = units.filter(function (u) { return !unitInsp(u.id, d); });
+      return '<div id="ckDaily" class="card card-pad cek-daily ' + (miss.length ? 'warn' : 'ok') + '"><b>Unit Inspection hari ini (' + esc(dmy(d)) + '): ' + done.length + '/' + units.length + ' unit</b>' +
+        (miss.length ? '<div class="small">Belum: ' + miss.map(function (u) { return '<span class="mono">' + esc(u.id) + '</span>'; }).join(', ') + '</div>' : '<div class="small">Semua unit sudah diinspeksi.</div>') + '</div>';
     }
     function cardHtml(r) {
-      var ps = pjiSummary(r.pji), jt = r.jmpNeed ? jmpTotal(r.jmp) : null;
+      var unit = isUnit(r), ps = hasPji(r) ? pjiSummary(r.pji) : null, jt = r.jmpNeed ? jmpTotal(r.jmp) : null;
       var acts = ['<button class="btn sm" data-ck="pdf" data-id="' + esc(r.id) + '">' + (r.status === ST.ok ? 'Download PDF' : 'Preview PDF') + '</button>'];
-      if (r.status === ST.pending && canApprove()) acts.unshift('<button class="btn sm primary" data-ck="approve" data-id="' + esc(r.id) + '">Approve F004 · F001 · F003</button><button class="btn sm" data-ck="reject" data-id="' + esc(r.id) + '">Tolak</button>');
+      if (r.status === ST.review && canReview()) acts.unshift('<button class="btn sm primary" data-ck="review" data-id="' + esc(r.id) + '">Review &amp; tanda tangan</button><button class="btn sm" data-ck="reject" data-id="' + esc(r.id) + '">Tolak</button>');
+      if (r.status === ST.pending && canApprove()) acts.unshift('<button class="btn sm primary" data-ck="approve" data-id="' + esc(r.id) + '">Approve ' + (unit ? 'Unit Inspection' : 'F001 · F003') + '</button><button class="btn sm" data-ck="reject" data-id="' + esc(r.id) + '">Tolak</button>');
       if (r.jmpNeed && r.jmpStatus === ST.pending && canJmp()) acts.unshift('<button class="btn sm primary" data-ck="approve-jmp" data-id="' + esc(r.id) + '">Approve JMP</button>');
-      if (r.status !== ST.ok && (r.createdById === S.user.id || canApprove()) && canCreate()) acts.push('<a class="btn sm" href="#/angber-cek/edit-' + esc(r.id) + '">Edit</a>');
-      if ((r.status !== ST.ok && r.createdById === S.user.id) || canJmp()) acts.push('<button class="btn sm danger" data-ck="delete" data-id="' + esc(r.id) + '" title="Hapus checklist">Hapus</button>');
-      return '<div class="card cek-card"><div class="cek-top"><div><b class="mono">' + esc(r.no) + '</b> ' + badge(r.status) +
-        (r.jmpNeed ? ' <span class="badge ' + (r.jmpStatus === ST.ok ? 'ok' : 'warn') + '">JMP ' + (r.jmpStatus === ST.ok ? 'disetujui' : 'menunggu Owner') + '</span>' : ' <span class="badge">JMP tidak wajib</span>') +
+      if (r.status !== ST.ok && (r.createdById === S.user.id || canReview() || canApprove()) && canCreate()) acts.push('<a class="btn sm" href="#/angber-cek/edit-' + esc(r.id) + '">Edit</a>');
+      if ((r.status !== ST.ok && r.createdById === S.user.id) || canJmp()) acts.push('<button class="btn sm danger" data-ck="delete" data-id="' + esc(r.id) + '" title="Hapus">Hapus</button>');
+      var ui = !unit ? unitInsp(r.h.unit, r.date) : null;
+      return '<div class="card cek-card' + (unit ? ' cek-unit' : '') + '"><div class="cek-top"><div><span class="badge ' + (unit ? 'bau' : 'ro') + '">' + (unit ? 'Unit Inspection' : 'Checklist Perjalanan') + '</span> <b class="mono">' + esc(r.no) + '</b> ' + badge(r.status) +
+        (unit ? '' : r.jmpNeed ? ' <span class="badge ' + (r.jmpStatus === ST.ok ? 'ok' : 'warn') + '">JMP ' + (r.jmpStatus === ST.ok ? 'disetujui' : 'menunggu Owner') + '</span>' : ' <span class="badge">JMP tidak wajib</span>') +
         '<div class="cek-veh"><b>' + esc(r.h.unit) + '</b> ' + esc(r.h.nopol || '') + ' <span class="muted">' + esc(r.h.jenis || '') + '</span></div>' +
-        '<div class="small">' + esc(dmy(r.date)) + ' · ' + esc(r.h.asal || '-') + ' → ' + esc(r.h.tujuan || '-') + ' · Pengemudi <b>' + esc(r.h.driver || '-') + '</b></div></div>' +
+        '<div class="small">' + esc(dmy(r.date)) + (unit ? '' : ' · ' + esc(r.h.asal || '-') + ' → ' + esc(r.h.tujuan || '-')) + ' · ' + (unit ? 'Operator/Pengemudi' : 'Pengemudi') + ' <b>' + esc(r.h.driver || '-') + '</b></div></div>' +
         '<div class="cek-docs">' +
-        '<span class="cek-doc" title="Pre-Journey Inspection Checklist">F004 <b>' + ps.y + '/' + ps.n + '</b> baik' + (ps.t ? ' · <b style="color:var(--bad)">' + ps.t + ' tidak</b>' : '') + '</span>' +
-        '<span class="cek-doc" title="Pre-Journey Assessment">F001 ' + (r.jmpNeed ? 'JMP wajib' : 'tanpa JMP') + '</span>' +
-        (jt ? '<span class="cek-doc risk-' + jt.cat.toLowerCase() + '" title="JMP — jumlah nilai risiko">F002 risiko <b>' + jt.cat + '</b> (' + jt.total + ')</span>' : '') +
-        '<span class="cek-doc" title="Daftar Periksa LTS">F003 ' + Object.keys(r.lts.c || {}).filter(function (k) { return r.lts.c[k]; }).length + '/8</span></div></div>' +
+        (ps ? '<span class="cek-doc" title="Pre-Journey Inspection Checklist">F004 <b>' + ps.y + '/' + ps.n + '</b> baik' + (ps.t ? ' · <b style="color:var(--bad)">' + ps.t + ' tidak</b>' : '') + '</span>' : '') +
+        (unit ? '' : (ps ? '' : '<span class="cek-doc" title="Unit Inspection unit ini pada tanggal yang sama">F004 ' + (ui ? esc(ui.no) : '<b style="color:var(--warn)">belum ada</b>') + '</span>') +
+          '<span class="cek-doc" title="Pre-Journey Assessment">F001 ' + (r.jmpNeed ? 'JMP wajib' : 'tanpa JMP') + '</span>' +
+          (jt ? '<span class="cek-doc risk-' + jt.cat.toLowerCase() + '" title="JMP — jumlah nilai risiko">F002 risiko <b>' + jt.cat + '</b> (' + jt.total + ')</span>' : '') +
+          '<span class="cek-doc" title="Daftar Periksa LTS">F003 ' + Object.keys((r.lts || {}).c || {}).filter(function (k) { return r.lts.c[k]; }).length + '/8</span>') + '</div></div>' +
         '<div class="small muted cek-by">Dibuat <b>' + esc(r.createdBy) + '</b> · ' + esc(fmtTime(r.createdAt)) +
         (r.updatedAt ? ' · diubah ' + esc(r.updatedBy || '') + ' ' + esc(fmtTime(r.updatedAt)) : '') +
-        (r.approvedBy ? ' · approve <b>' + esc(r.approvedBy) + '</b> ' + esc(fmtTime(r.approvedAt)) : '') +
+        (r.reviewedBy ? ' · review HSSE <b>' + esc(r.reviewedBy) + '</b> ' + esc(fmtTime(r.reviewedAt)) : '') +
+        (r.approvedBy ? ' · approve <b>' + esc(r.approvedBy) + '</b> ' + esc(fmtTime(r.approvedAt)) + (r.signerName ? ' (TTD ' + esc(r.signerName) + ')' : '') : '') +
         (r.jmpBy ? ' · JMP approve <b>' + esc(r.jmpBy) + '</b> ' + esc(fmtTime(r.jmpAt)) : '') +
         (r.status === ST.no ? '<div style="color:var(--bad)">Ditolak ' + esc(r.rejectBy || '') + (r.rejectNote ? ': ' + esc(r.rejectNote) : '') + '</div>' : '') + '</div>' +
         '<div class="toolbar cek-acts">' + acts.join('') + '</div></div>';
@@ -277,9 +324,9 @@
     // ---------- buat baru: pilih armada dari Riwayat Armada ----------
     async function renderNew() {
       if (!canCreate()) { location.hash = '#/angber-cek'; return; }
-      var dr = loadDraft();
+      var dr = loadDraft('trip');
       if (dr && !C.form) C.form = dr;
-      if (C.form && !C.form.id) return drawForm();
+      if (C.form && !C.form.id && C.form.type !== 'unit') return drawForm();
       C.tripDate = C.tripDate || today();
       var v = view();
       v.innerHTML = '<div class="card card-pad muted">Memuat Riwayat Armada…</div>';
@@ -290,10 +337,10 @@
         await loadMonth(monthOf(C.tripDate));
       } catch (e) { v.innerHTML = '<div class="card card-pad"><b>Gagal memuat Riwayat Armada</b><div class="small muted">' + esc(e.message) + '</div></div>'; return; }
       var done = {};
-      (C.months[monthOf(C.tripDate)] || []).forEach(function (r) { if (r.tripId) done[r.tripId] = r.no; });
+      (C.months[monthOf(C.tripDate)] || []).forEach(function (r) { if (r.tripId && !isUnit(r)) done[r.tripId] = r.no; });
       C.trips = trips;
-      v.innerHTML = '<div class="card card-pad"><div class="toolbar"><a class="btn sm" href="#/angber-cek">← Daftar</a><h3 style="margin:0">Buat Checklist — pilih armada</h3></div>' +
-        '<p class="small muted">Data diambil dari <b>Riwayat Armada</b> (reservasi yang dibuat Mandor). Pilih tanggal, lalu armada yang akan keluar.</p>' +
+      v.innerHTML = '<div class="card card-pad"><div class="toolbar"><a class="btn sm" href="#/angber-cek">← Daftar</a><h3 style="margin:0">Create Checklist — pilih armada yang jalan</h3></div>' +
+        '<p class="small muted">Checklist perjalanan (F001, F003 &amp; JMP bila wajib) dibuat saat unit akan jalan — pilih dari <b>Reservasi / Riwayat Armada</b> yang dibuat Mandor (termasuk perjalanan non-rutin).</p>' +
         '<label class="fleet-fld" style="max-width:220px"><span>Tanggal</span><input class="input" type="date" id="ckTripDate" value="' + esc(C.tripDate) + '"></label></div>' +
         (trips.length ? '<div class="cek-trips">' + trips.map(function (t) {
           return '<button class="card cek-trip" data-ck="pick" data-id="' + esc(t.id) + '"' + (done[t.id] ? ' data-done="1"' : '') + '><div><b>' + esc(t.unit) + '</b> ' + esc(t.nopol || '') + ' <span class="muted small">' + esc(t.jenis || '') + '</span></div>' +
@@ -302,6 +349,29 @@
         }).join('') + '</div>'
           : '<div class="card empty"><h3>Tidak ada reservasi armada pada ' + esc(dmy(C.tripDate)) + '</h3><p>Reservasi dibuat Mandor di menu <b>Reservasi Armada</b>. Pilih tanggal lain bila perlu.</p></div>');
     }
+    async function renderUnitNew() {
+      if (!canCreate()) { location.hash = '#/angber-cek'; return; }
+      var dr = loadDraft('unit');
+      if (dr && !C.form) C.form = dr;
+      if (C.form && !C.form.id && C.form.type === 'unit') return drawForm();
+      C.unitDate = C.unitDate || today();
+      var v = view();
+      v.innerHTML = '<div class="card card-pad muted">Memuat daftar armada…</div>';
+      var units = [];
+      try { units = ((await ctx.fleet().loadMaster()).units || []); await loadMonth(monthOf(C.unitDate), true); }
+      catch (e) { v.innerHTML = '<div class="card card-pad"><b>Gagal memuat</b><div class="small muted">' + esc(e.message) + '</div></div>'; return; }
+      C.units = units;
+      v.innerHTML = '<div class="card card-pad"><div class="toolbar"><a class="btn sm" href="#/angber-cek">← Daftar</a><h3 style="margin:0">Create Unit Inspection — pilih unit</h3></div>' +
+        '<p class="small muted">F004 Pre-Journey Inspection <b>wajib setiap hari untuk setiap unit</b>, unit jalan atau tidak.</p>' +
+        '<label class="fleet-fld" style="max-width:220px"><span>Tanggal</span><input class="input" type="date" id="ckUnitDate" value="' + esc(C.unitDate) + '"></label></div>' +
+        (units.length ? '<div class="cek-trips">' + units.map(function (u) {
+          var ui = unitInsp(u.id, C.unitDate);
+          return '<button class="card cek-trip' + (ui ? ' done' : '') + '" data-ck="pick-unit" data-id="' + esc(u.id) + '"' + (ui ? ' data-done="1"' : '') + '><div><b>' + esc(u.id) + '</b> ' + esc(u.nopol || '') + ' <span class="muted small">' + esc(u.type || '') + '</span></div>' +
+            '<div class="small muted">' + (u.driver ? 'Driver ' + esc(u.driver) : '') + (u.contractor ? ' · ' + esc(u.contractor) : '') + '</div>' +
+            (ui ? '<div class="small" style="color:var(--ok)">✓ Sudah: ' + esc(ui.no) + ' · ' + esc(ui.status) + '</div>' : '<div class="small" style="color:var(--warn)">Belum diinspeksi</div>') + '</button>';
+        }).join('') + '</div>'
+          : '<div class="card empty"><h3>Master armada kosong</h3><p>Daftar unit diatur Mandor di Pengaturan → Master armada.</p></div>');
+    }
     async function renderEdit(id) {
       var v = view();
       v.innerHTML = '<div class="card card-pad muted">Memuat…</div>';
@@ -309,7 +379,7 @@
       if (!r) { for (var i = 0; i < 2 && !r; i++) { await loadMonth(visibleMonths()[i] || monthOf(today())).catch(function () {}); r = find(id); } }
       if (!r) { v.innerHTML = '<div class="card card-pad">Checklist tidak ditemukan. <a href="#/angber-cek">Kembali</a></div>'; return; }
       if (!C.form || C.form.id !== id) {
-        C.form = clone(r);
+        C.form = clone(r); C.form.origMonth = monthOf(r.date);
         var tt = await loadTtd(monthOf(r.date)).catch(function () { return {}; });
         C.form.sign = tt[id] || null;
       }
@@ -327,12 +397,15 @@
     function sel(name, val, opts) { return '<select class="select" data-ckf="' + esc(name) + '">' + opts.map(function (o) { var v = Array.isArray(o) ? o[0] : o, l = Array.isArray(o) ? o[1] : o; return '<option value="' + esc(v) + '"' + (String(val) === String(v) ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join('') + '</select>'; }
     function fld(label, html, cls) { return '<label class="fleet-fld' + (cls ? ' ' + cls : '') + '"><span>' + label + '</span>' + html + '</label>'; }
     function drawForm() {
-      var f = C.form, h = f.h, need = jmpNeed(f), sug = jmpSuggest(f);
-      f.jmpNeed = need.length > 0;
-      var jt = jmpTotal(f.jmp), ps = pjiSummary(f.pji);
-      var head = '<div class="card card-pad"><div class="toolbar"><a class="btn sm" href="#/angber-cek" data-ck="back">← Daftar</a><div style="flex:1;min-width:0"><h3 style="margin:0">' + (f.id ? 'Edit Checklist ' + esc(f.no || '') : 'Checklist Inspection baru') + '</h3>' +
+      var f = C.form, h = f.h, unit = isUnit(f);
+      var head = '<div class="card card-pad"><div class="toolbar"><a class="btn sm" href="#/angber-cek" data-ck="back">← Daftar</a><div style="flex:1;min-width:0"><h3 style="margin:0">' + (unit ? (f.id ? 'Edit Unit Inspection ' + esc(f.no || '') : 'Unit Inspection (F004)') : (f.id ? 'Edit Checklist ' + esc(f.no || '') : 'Checklist Perjalanan baru')) + '</h3>' +
         '<div class="small muted">' + (f.trip ? 'Dari Riwayat Armada ' + esc(f.trip.no || '') + ' · ' + esc(f.trip.program || '') + ' · ' + esc(dmy(f.date)) : esc(dmy(f.date))) + ' · diisi oleh <b>' + esc(f.createdBy || me()) + '</b></div></div>' +
-        (f.id ? '' : '<button class="btn sm" data-ck="discard">Ganti armada</button>') + '</div></div>';
+        (f.id ? '' : '<button class="btn sm" data-ck="discard">Ganti ' + (unit ? 'unit' : 'armada') + '</button>') + '</div></div>';
+      if (unit) return drawUnitForm(f, head);
+      var need = jmpNeed(f), sug = jmpSuggest(f);
+      f.jmpNeed = need.length > 0;
+      var jt = jmpTotal(f.jmp), legacy = hasPji(f), ui = legacy ? null : unitInsp(h.unit, f.date);
+      var ps = legacy ? pjiSummary(f.pji) : ui ? pjiSummary(ui.pji) : null;
       // A. Data perjalanan
       var A = '<div class="card card-pad cek-sec"><h4 class="section-title">A. Data Kendaraan &amp; Perjalanan <span class="small muted">(otomatis dari Riwayat Armada — bisa disesuaikan)</span></h4><div class="cek-grid">' +
         fld('No. Kendaraan / Unit', inp('h.unit', h.unit)) + fld('No. Polisi', inp('h.nopol', h.nopol)) + fld('Jenis / Merk kendaraan', inp('h.jenis', h.jenis)) +
@@ -349,23 +422,12 @@
         fld('Wilayah perjalanan', sel('h.wilayah', h.wilayah, [['Dalam', 'Di dalam wilayah kerja'], ['Luar', 'Di luar wilayah kerja']])) +
         fld('Rute perjalanan yang akan dilalui', inp('h.rute', h.rute, 'mis. Gudang Rantau – Jl. Lintas – SP XII'), 'wide') +
         '</div></div>';
-      // B. F004
-      var B = '<div class="card card-pad cek-sec"><h4 class="section-title">B. F004 — Pre-Journey Inspection Checklist <span class="small muted">(Lampiran 6 · ' + ps.y + ' Ya · ' + ps.t + ' Tidak · ' + ps.na + ' N/A · ' + ps.blank + ' belum)</span></h4>' +
-        '<div class="toolbar" style="margin-bottom:8px"><button class="btn sm" data-ck="pji-all">Tandai semua <b>Ya</b></button><span class="small muted">lalu ubah butir yang <b>Tidak</b> dan isi keterangannya. N/A = tidak ada pada unit ini.</span></div>' +
-        PJI.map(function (s, si) {
-          return '<div class="cek-pji-sec"><div class="cek-pji-h">' + esc(s.sec) + '</div>' + s.groups.map(function (g) {
-            var gHead = '<div class="cek-pji-g"><b>' + g.n + '. ' + esc(g.t) + '</b>' + (g.q ? ' <span class="small muted">' + esc(g.q) + '</span>' : '') + '</div>';
-            var rows = (g.items.length ? g.items.map(function (it, ii) { return [si + '.' + g.n + '.' + ii, it]; }) : [[si + '.' + g.n, g.items.length ? '' : (g.q ? 'Berfungsi baik' : g.t)]]).map(function (x) {
-              var v = f.pji.a[x[0]];
-              return '<div class="cek-pji-row' + (v === 'T' ? ' bad' : !v ? ' blank' : '') + '"><span class="cek-pji-l">' + esc(x[1]) + '</span>' + yn('pji.' + x[0], v, [['Y', 'Ya'], ['T', 'Tidak'], ['NA', 'N/A']]) +
-                '<input class="input sm cek-ket" data-ckf="pjik.' + esc(x[0]) + '" value="' + esc(f.pji.k[x[0]] || '') + '" placeholder="Keterangan' + (v === 'T' ? ' (wajib)' : '') + '"></div>';
-            }).join('');
-            return gHead + rows;
-          }).join('') + '</div>';
-        }).join('') +
-        fld('Catatan', '<textarea class="input" rows="2" data-ckf="pji.cat">' + esc(f.pji.cat || '') + '</textarea>', 'wide') + '</div>';
+      var UIbox = legacy ? '' : '<div class="card card-pad cek-sec cek-daily ' + (ui ? 'ok' : 'warn') + '"><b>F004 Unit Inspection ' + esc(h.unit) + ' tanggal ' + esc(dmy(f.date)) + ':</b> ' +
+        (ui ? esc(ui.no) + ' · ' + esc(ui.status) + ' · ' + ps.y + '/' + ps.n + ' baik' + (ps.t ? ', <b>' + ps.t + ' tidak</b>' : '') : 'belum ada — buat dulu lewat <a href="#/angber-cek/unit">Create Unit Inspection</a> (wajib setiap hari).') + '</div>';
+      var B = legacy ? pjiHtml(f, 'B. ') : '';
       // C. F001
-      var C1 = '<div class="card card-pad cek-sec"><h4 class="section-title">C. F001 — Pre-Journey Assessment <span class="small muted">(Lampiran 3)</span></h4>' +
+      // C. F001
+      var C1 = '<div class="card card-pad cek-sec"><h4 class="section-title">' + (legacy ? 'C' : 'B') + '. F001 — Pre-Journey Assessment <span class="small muted">(Lampiran 3)</span></h4>' +
         '<div class="small muted" style="margin-bottom:6px">2. Identifikasi Rute &amp; Risiko Perjalanan (maks. 8 segmen)</div><div class="cek-segs">' +
         f.pja.seg.map(function (sg, i) {
           return '<div class="cek-seg"><b>' + (i + 1) + '</b>' + inp('seg.' + i + '.r', sg.r, 'Rute / segmen') + inp('seg.' + i + '.b', sg.b, 'Bahaya potensial') + inp('seg.' + i + '.a', sg.a, 'Rute alternatif') + inp('seg.' + i + '.k', sg.k, 'Kondisi lalu lintas / hambatan') + inp('seg.' + i + '.d', sg.d, 'Dokumentasi (foto/catatan)') +
@@ -396,7 +458,7 @@
         D += '<div class="cek-risk risk-' + jt.cat.toLowerCase() + '">Jumlah nilai risiko <b>' + jt.total + '</b> (' + jt.n + '/12 dinilai) — kategori <b>' + jt.cat.toUpperCase() + '</b>' +
           '<div class="small">' + (jt.cat === 'Rendah' ? 'Otorisasi kendaraan berat: Site Controller (SC) · kendaraan penumpang: Assistant Manager/Setara.' : 'Otorisasi kendaraan berat: Field Manager / General Manager · kendaraan penumpang: ' + (jt.cat === 'Tinggi' ? 'Manager Lini Fungsi Pengguna' : 'Assistant Manager/Setara') + '. Langkah mitigasi harus diidentifikasi.') + '</div></div>' +
           '<div class="small muted" style="margin:12px 0 6px">Langkah Mitigasi</div><div class="cek-grid">' +
-          fld('1. Inspeksi kondisi kendaraan', '<input class="input" disabled value="' + (ps.t ? 'Tidak Layak (' + ps.t + ' butir F004 Tidak)' : 'Layak (dari F004)') + '">') +
+          fld('1. Inspeksi kondisi kendaraan', '<input class="input" disabled value="' + (!ps ? 'Belum ada Unit Inspection hari ini' : ps.t ? 'Tidak Layak (' + ps.t + ' butir F004 Tidak)' : 'Layak (dari F004)') + '">') +
           fld('2. Jarak aman berdasarkan kepadatan jalan', sel('jmp.mit.jarakAman', f.jmp.mit.jarakAman, [['', '— pilih —'], 'Lancar', 'Tidak Lancar/macet'])) +
           fld('4. Pengemudi cadangan', sel('jmp.mit.cadangan', f.jmp.mit.cadangan, ['Tidak Perlu', 'Perlu'])) +
           fld('5. Langkah mitigasi lainnya (bila ada)', inp('jmp.mit.lain', f.jmp.mit.lain), 'wide') + '</div>' +
@@ -416,10 +478,39 @@
       var F = '<div class="card card-pad cek-sec"><h4 class="section-title">F. Tanda Tangan Pengemudi <span class="small muted">(opsional — pengemudi tanda tangan di layar; tertempel di F001 &amp; F003)</span></h4>' +
         '<div class="cek-sign-wrap"><canvas id="ckSign" width="600" height="200"></canvas>' + (f.sign ? '<img class="cek-sign-old" src="' + f.sign + '" alt="Tanda tangan">' : '') + '</div>' +
         '<div class="toolbar"><button class="btn sm" data-ck="sign-clear">Hapus tanda tangan</button><span class="small muted">' + esc(h.driver || 'Pengemudi') + '</span></div></div>';
-      var foot = '<div class="card card-pad cek-submit"><div class="small muted">Setelah diajukan, approval masuk ke <b>Mandor</b> (Owner / Co-Owner juga bisa approve)' + (need.length ? ', dan <b>JMP</b> ke Owner / Co-Owner' : '') + '. Draft tersimpan otomatis di perangkat ini.</div>' +
-        '<div class="toolbar"><button class="btn" data-ck="preview">Preview PDF</button><button class="btn primary" data-ck="submit">' + (f.id ? 'Simpan &amp; ajukan ulang' : 'Ajukan Checklist') + '</button></div></div>';
-      view().innerHTML = head + A + B + C1 + D + E + F + foot;
+      var foot = footHtml(f, need.length);
+      view().innerHTML = head + A + UIbox + B + C1 + D + E + F + foot;
       initSign();
+      saveDraft();
+    }
+    function footHtml(f, jmp) {
+      return '<div class="card card-pad cek-submit"><div class="small muted">Setelah diajukan: <b>Review HSSE</b> (tanda tangan reviewer) → approval <b>Mandor / Owner / Co-Owner</b>' + (jmp ? ', dan <b>JMP</b> ke Owner / Co-Owner' : '') + '. Draft tersimpan otomatis di perangkat ini.</div>' +
+        '<div class="toolbar"><button class="btn" data-ck="preview">Preview PDF</button><button class="btn primary" data-ck="submit">' + (f.id ? 'Simpan &amp; ajukan ulang' : isUnit(f) ? 'Ajukan Unit Inspection' : 'Ajukan Checklist') + '</button></div></div>';
+    }
+    function pjiHtml(f, prefix) {
+      var ps = pjiSummary(f.pji);
+      return '<div class="card card-pad cek-sec"><h4 class="section-title">' + (prefix || '') + 'F004 — Pre-Journey Inspection Checklist <span class="small muted">(Lampiran 6 · ' + ps.y + ' Ya · ' + ps.t + ' Tidak · ' + ps.na + ' N/A · ' + ps.blank + ' belum)</span></h4>' +
+        '<div class="toolbar" style="margin-bottom:8px"><button class="btn sm" data-ck="pji-all">Tandai semua <b>Ya</b></button><span class="small muted">lalu ubah butir yang <b>Tidak</b> dan isi keterangannya. N/A = tidak ada pada unit ini.</span></div>' +
+        PJI.map(function (s, si) {
+          return '<div class="cek-pji-sec"><div class="cek-pji-h">' + esc(s.sec) + '</div>' + s.groups.map(function (g) {
+            var gHead = '<div class="cek-pji-g"><b>' + g.n + '. ' + esc(g.t) + '</b>' + (g.q ? ' <span class="small muted">' + esc(g.q) + '</span>' : '') + '</div>';
+            var rows = (g.items.length ? g.items.map(function (it, ii) { return [si + '.' + g.n + '.' + ii, it]; }) : [[si + '.' + g.n, g.q ? 'Berfungsi baik' : g.t]]).map(function (x) {
+              var v = f.pji.a[x[0]];
+              return '<div class="cek-pji-row' + (v === 'T' ? ' bad' : !v ? ' blank' : '') + '"><span class="cek-pji-l">' + esc(x[1]) + '</span>' + yn('pji.' + x[0], v, [['Y', 'Ya'], ['T', 'Tidak'], ['NA', 'N/A']]) +
+                '<input class="input sm cek-ket" data-ckf="pjik.' + esc(x[0]) + '" value="' + esc(f.pji.k[x[0]] || '') + '" placeholder="Keterangan' + (v === 'T' ? ' (wajib)' : '') + '"></div>';
+            }).join('');
+            return gHead + rows;
+          }).join('') + '</div>';
+        }).join('') +
+        fld('Catatan', '<textarea class="input" rows="2" data-ckf="pji.cat">' + esc(f.pji.cat || '') + '</textarea>', 'wide') + '</div>';
+    }
+    function drawUnitForm(f, head) {
+      var h = f.h;
+      var A = '<div class="card card-pad cek-sec"><h4 class="section-title">A. Data Unit</h4><div class="cek-grid">' +
+        fld('Tanggal inspeksi', inp('date', f.date, '', 'date')) + fld('No. Kendaraan / Unit', inp('h.unit', h.unit)) + fld('No. Polisi', inp('h.nopol', h.nopol)) +
+        fld('Jenis / Merk kendaraan', inp('h.jenis', h.jenis)) + fld('Operator / Pengemudi', inp('h.driver', h.driver)) +
+        fld('Divisi', inp('h.divisi', h.divisi, 'opsional')) + fld('Departemen', inp('h.dept', h.dept, 'opsional')) + '</div></div>';
+      view().innerHTML = head + A + pjiHtml(f, 'B. ') + footHtml(f, false);
       saveDraft();
     }
 
@@ -456,12 +547,15 @@
 
     function validate(f) {
       var miss = [];
-      if (!f.h.unit || !f.h.driver) miss.push('Unit & nama pengemudi');
+      if (!f.h.unit || !f.h.driver) miss.push('Unit & nama ' + (isUnit(f) ? 'operator/pengemudi' : 'pengemudi'));
+      if (hasPji(f)) {
+        var ps = pjiSummary(f.pji);
+        if (ps.blank) miss.push('F004: ' + ps.blank + ' butir belum dijawab');
+        var noKet = PJI_KEYS.filter(function (k) { return f.pji.a[k[0]] === 'T' && !(f.pji.k[k[0]] || '').trim(); });
+        if (noKet.length) miss.push('F004: keterangan untuk butir "Tidak" (' + noKet.map(function (k) { return k[1]; }).slice(0, 3).join(', ') + ')');
+      }
+      if (isUnit(f)) return miss;
       if (!f.h.jamBerangkat) miss.push('Waktu berangkat');
-      var ps = pjiSummary(f.pji);
-      if (ps.blank) miss.push('F004: ' + ps.blank + ' butir belum dijawab');
-      var noKet = PJI_KEYS.filter(function (k) { return f.pji.a[k[0]] === 'T' && !(f.pji.k[k[0]] || '').trim(); });
-      if (noKet.length) miss.push('F004: keterangan untuk butir "Tidak" (' + noKet.map(function (k) { return k[1]; }).slice(0, 3).join(', ') + ')');
       var escBlank = ESC.filter(function (t, i) { return !f.pja.esc[i + 1]; }).length;
       if (escBlank) miss.push('F001: ' + escBlank + ' faktor eskalasi belum dijawab');
       if (f.pja.esc[13] === 'Y' && !(f.pja.escLain || '').trim()) miss.push('F001: sebutkan faktor eskalasi lainnya');
@@ -478,51 +572,96 @@
     async function submit() {
       var f = C.form, miss = validate(f);
       if (miss.length) { toast('Lengkapi dulu: ' + miss[0] + (miss.length > 1 ? ' (+' + (miss.length - 1) + ' lainnya)' : ''), true); return; }
-      var need = jmpNeed(f), m = monthOf(f.date), at = new Date().toISOString(), sign = f.sign;
-      var body = clone(f); delete body.sign;
+      var unit = isUnit(f), need = unit ? [] : jmpNeed(f), m = monthOf(f.date), at = new Date().toISOString(), sign = f.sign;
+      if (f.id && f.origMonth && f.origMonth !== m) { toast('Tanggal tidak bisa dipindah ke bulan lain saat edit', true); return; }
+      var body = clone(f); delete body.sign; delete body.origMonth;
       body.jmpNeed = need.length > 0; body.jmpWhy = need;
-      if (body.jmpNeed) { var jt = jmpTotal(body.jmp); body.jmp.total = jt.total; body.jmp.cat = jt.cat; } else body.jmp = { km: '', s: {}, mit: { speed: {} } };
-      loading('Menyimpan checklist…');
+      if (body.jmpNeed) { var jt = jmpTotal(body.jmp); body.jmp.total = jt.total; body.jmp.cat = jt.cat; } else if (!unit) body.jmp = { km: '', s: {}, mit: { speed: {} } };
+      loading('Menyimpan…');
       try {
         var id = f.id || ('CK' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)), no = f.no;
         await save(m, function (list) {
           if (f.id) {
             return list.map(function (x) {
               if (x.id !== f.id) return x;
-              var nx = Object.assign({}, x, body, { status: ST.pending, updatedBy: me(), updatedAt: at, jmpStatus: body.jmpNeed ? ST.pending : null });
-              ['approvedBy', 'approvedById', 'approvedAt', 'rejectBy', 'rejectNote', 'rejectAt', 'jmpBy', 'jmpById', 'jmpAt'].forEach(function (k) { delete nx[k]; });
+              var nx = Object.assign({}, x, body, { status: ST.review, updatedBy: me(), updatedAt: at, jmpStatus: body.jmpNeed ? ST.pending : null });
+              ['approvedBy', 'approvedById', 'approvedAt', 'signerId', 'signerName', 'rejectBy', 'rejectNote', 'rejectAt', 'jmpBy', 'jmpById', 'jmpAt', 'reviewedBy', 'reviewedById', 'reviewedAt'].forEach(function (k) { delete nx[k]; });
               return nx;
             });
           }
-          var seq = list.reduce(function (a, x) { var n = +String(x.no || '').split('-').pop(); return n > a ? n : a; }, 0) + 1;
-          no = 'CHK-' + m.slice(2, 4) + m.slice(5, 7) + '-' + String(seq).padStart(3, '0');
-          list.push(Object.assign(body, { id: id, no: no, status: ST.pending, jmpStatus: body.jmpNeed ? ST.pending : null, createdBy: me(), createdById: S.user.id, createdAt: at }));
+          var pre = unit ? 'UI-' : 'CHK-';
+          var seq = list.filter(function (x) { return String(x.no || '').indexOf(pre) === 0; }).reduce(function (a, x) { var n = +String(x.no || '').split('-').pop(); return n > a ? n : a; }, 0) + 1;
+          no = pre + m.slice(2, 4) + m.slice(5, 7) + '-' + String(seq).padStart(3, '0');
+          list.push(Object.assign(body, { id: id, no: no, status: ST.review, jmpStatus: body.jmpNeed ? ST.pending : null, createdBy: me(), createdById: S.user.id, createdAt: at }));
           return list;
-        }, 'Checklist Inspection: ' + (f.id ? 'ubah ' + no : 'ajukan') + ' ' + f.h.unit + ' ' + f.date + ' (' + me() + ')',
-        function (T) { if (sign) T[id] = sign; else delete T[id]; });
-        if (!f.id) clearDraft();
-        C.form = null; C.filt = ST.pending; C.month = null;
-        toast('Checklist ' + (no || '') + ' diajukan — menunggu approval Mandor' + (need.length ? ' & JMP Owner' : ''));
+        }, 'Checklist Inspection: ' + (f.id ? 'ubah ' + no : 'ajukan ' + (unit ? 'Unit Inspection' : 'checklist')) + ' ' + f.h.unit + ' ' + f.date + ' (' + me() + ')',
+        unit ? null : function (T) { if (sign) T[id] = sign; else delete T[id]; });
+        if (!f.id) clearDraft(unit ? 'unit' : 'trip');
+        C.form = null; C.filt = ST.review; C.month = null;
+        toast((unit ? 'Unit Inspection ' : 'Checklist ') + (no || '') + ' diajukan — menunggu Review HSSE' + (need.length ? ' (JMP: approval Owner)' : ''));
         location.hash = '#/angber-cek';
       } catch (e) { toast('Gagal menyimpan: ' + e.message, true); }
       finally { loading(false); }
     }
 
+    // ---------- review HSSE (tanda tangan reviewer di layar) ----------
+    function review(id) {
+      var r = find(id); if (!r || r.status !== ST.review) return;
+      var ps = hasPji(r) ? pjiSummary(r.pji) : null;
+      var ov = document.createElement('div');
+      ov.className = 'pw-modal cek-rev-modal';
+      ov.innerHTML = '<div class="card card-pad"><h3 style="margin:0 0 4px">Review HSSE — ' + esc(r.no) + '</h3>' +
+        '<div class="small muted" style="margin-bottom:8px">' + esc(r.h.unit) + ' · ' + esc(dmy(r.date)) + ' · dibuat ' + esc(r.createdBy) + (ps ? ' · F004 ' + ps.y + '/' + ps.n + ' baik' + (ps.t ? ', ' + ps.t + ' tidak' : '') : '') + (r.jmpNeed ? ' · JMP wajib' : '') + '</div>' +
+        '<div class="small" style="margin-bottom:6px">Tanda tangan Reviewer (<b>' + esc(me()) + '</b>):</div>' +
+        '<div class="cek-sign-wrap"><canvas id="ckRevSign" width="600" height="200"></canvas></div>' +
+        '<div class="toolbar" style="margin-top:10px"><button class="btn sm" data-rv="clear">Hapus</button><button class="btn sm" data-rv="pdf">Lihat PDF</button><span class="spacer"></span><button class="btn" data-rv="cancel">Batal</button><button class="btn primary" data-rv="ok">Review selesai &amp; teruskan ke approval</button></div></div>';
+      document.body.appendChild(ov);
+      var cv = ov.querySelector('#ckRevSign'), g = cv.getContext('2d'), drawing = false, last = null, dirty = false;
+      g.lineWidth = 3; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#0b2a6b';
+      function pos(e) { var b = cv.getBoundingClientRect(); return [(e.clientX - b.left) * cv.width / b.width, (e.clientY - b.top) * cv.height / b.height]; }
+      cv.addEventListener('pointerdown', function (e) { drawing = true; last = pos(e); cv.setPointerCapture(e.pointerId); e.preventDefault(); });
+      cv.addEventListener('pointermove', function (e) { if (!drawing) return; var p = pos(e); g.beginPath(); g.moveTo(last[0], last[1]); g.lineTo(p[0], p[1]); g.stroke(); last = p; dirty = true; e.preventDefault(); });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) { cv.addEventListener(ev, function () { drawing = false; }); });
+      ov.addEventListener('click', async function (e) {
+        var b = e.target.closest('[data-rv]'); if (!b) return;
+        var a = b.getAttribute('data-rv');
+        if (a === 'cancel') { ov.remove(); return; }
+        if (a === 'clear') { g.clearRect(0, 0, cv.width, cv.height); dirty = false; return; }
+        if (a === 'pdf') { downloadPdf(r); return; }
+        if (!dirty) { toast('Tanda tangan reviewer dulu di kotak', true); return; }
+        var img = cv.toDataURL('image/png');
+        loading('Menyimpan review…');
+        try {
+          var at = new Date().toISOString();
+          await save(monthOf(r.date), function (list) {
+            return list.map(function (x) { return x.id === id && x.status === ST.review ? Object.assign({}, x, { status: ST.pending, reviewedBy: me(), reviewedById: S.user.id, reviewedAt: at }) : x; });
+          }, 'Checklist Inspection: review HSSE ' + r.no + ' (' + me() + ')', function (T) { T[id + ':rev'] = img; });
+          ov.remove();
+          toast(r.no + ' sudah direview — diteruskan ke approval Mandor / Owner / Co-Owner');
+          renderList();
+        } catch (err) { toast('Gagal: ' + err.message, true); }
+        finally { loading(false); }
+      });
+    }
+
     // ---------- approval ----------
     async function approve(id) {
-      var r = find(id); if (!r) return;
+      var r = find(id); if (!r || r.status !== ST.pending) return;
       await pass().load().catch(function () {});
-      var sg = pass().signs().users[S.user.id];
-      if (!sg || !sg.img) { toast('Atur nama & tanda tangan Anda dulu di Pengaturan → Tanda tangan & profil penyetuju', true); return; }
-      var ps = pjiSummary(r.pji);
-      if (!confirm('Approve ' + r.no + ' — ' + r.h.unit + ' (' + dmy(r.date) + ')?\n\nF004: ' + ps.y + ' baik' + (ps.t ? ', ' + ps.t + ' TIDAK' : '') + '\nF001: JMP ' + (r.jmpNeed ? 'wajib' : 'tidak wajib') + '\nF003: semua tindakan pengendalian dicentang\n\nTanda tangan Anda tertempel sebagai Pemilik Pekerjaan / Yang Memeriksa.')) return;
+      var pj = pejabat(r.date, (pass().signs() || { users: {} }).users);
+      if (!pj) { toast('Tanda tangan Owner / Co-Owner belum diatur (Pengaturan → Tanda tangan & profil penyetuju)', true); return; }
+      var ps = hasPji(r) ? pjiSummary(r.pji) : null, day = +r.date.slice(8, 10);
+      if (!confirm('Approve ' + r.no + ' — ' + r.h.unit + ' (' + dmy(r.date) + ')?\n\n' + (ps ? 'F004: ' + ps.y + ' baik' + (ps.t ? ', ' + ps.t + ' TIDAK' : '') + '\n' : '') +
+        (isUnit(r) ? '' : 'F001: JMP ' + (r.jmpNeed ? 'wajib' : 'tidak wajib') + '\nF003: semua tindakan pengendalian dicentang\n') +
+        (r.reviewedBy ? 'Review HSSE: ' + r.reviewedBy + '\n' : '') +
+        '\nTanda tangan yang tertempel: ' + (pj.sg.full || pj.sg.name) + ' (tanggal ' + day + ' — ' + (day % 2 ? 'ganjil → Owner' : 'genap → Co-Owner') + ').')) return;
       loading('Approve…');
       try {
         var at = new Date().toISOString();
         await save(monthOf(r.date), function (list) {
-          return list.map(function (x) { return x.id === id && x.status === ST.pending ? Object.assign({}, x, { status: ST.ok, approvedBy: me(), approvedById: S.user.id, approvedAt: at, approverJab: sg.jab || '' }) : x; });
+          return list.map(function (x) { return x.id === id && x.status === ST.pending ? Object.assign({}, x, { status: ST.ok, approvedBy: me(), approvedById: S.user.id, approvedAt: at, signerId: pj.id, signerName: pj.sg.full || pj.sg.name }) : x; });
         }, 'Checklist Inspection: approve ' + r.no + ' (' + me() + ')');
-        toast(r.no + ' disetujui — F004, F001 & F003 tanpa DRAFT');
+        toast(r.no + ' disetujui — TTD ' + (pj.sg.full || pj.sg.name) + ' tertempel');
         renderList();
       } catch (e) { toast('Gagal: ' + e.message, true); }
       finally { loading(false); }
@@ -560,10 +699,10 @@
     }
     async function remove(id) {
       var r = find(id); if (!r) return;
-      if (!confirm('Hapus checklist ' + r.no + ' (' + r.h.unit + ', ' + dmy(r.date) + ')?')) return;
+      if (!confirm('Hapus ' + r.no + ' (' + r.h.unit + ', ' + dmy(r.date) + ')?')) return;
       loading('Menghapus…');
       try {
-        await save(monthOf(r.date), function (list) { return list.filter(function (x) { return x.id !== id; }); }, 'Checklist Inspection: hapus ' + r.no + ' (' + me() + ')', function (T) { delete T[id]; });
+        await save(monthOf(r.date), function (list) { return list.filter(function (x) { return x.id !== id; }); }, 'Checklist Inspection: hapus ' + r.no + ' (' + me() + ')', function (T) { delete T[id]; delete T[id + ':rev']; });
         if (ctx.audit) ctx.audit('Checklist Inspection', r.no + ' · ' + r.h.unit + ' · ' + r.date, r);
         toast(r.no + ' dihapus'); renderList();
       } catch (e) { toast('Gagal menghapus: ' + e.message, true); }
@@ -575,10 +714,13 @@
       var b = await (await fetch(path)).blob();
       return new Promise(function (res) { var fr = new FileReader(); fr.onload = function () { res(fr.result); }; fr.readAsDataURL(b); });
     }
-    async function buildPdf(r, sign) {
+    async function buildPdf(r, sign, revSign) {
       var JsPDF = await pass().loadJsPDF(), lg = await imgData('assets/terima/logo-phe.png').catch(function () { return null; });
       await pass().load().catch(function () {});
-      var signs = (pass().signs() || { users: {} }).users, ap = r.status === ST.ok && r.approvedById ? signs[r.approvedById] : null;
+      // pejabat yang tertempel: Owner (tanggal ganjil) / Co-Owner (tanggal genap) — data lama: penyetuju
+      var signs = (pass().signs() || { users: {} }).users, ap = r.status === ST.ok ? signs[r.signerId || r.approvedById] || null : null;
+      var revName = r.reviewedBy || '', revDate = r.reviewedAt ? fmtTime(r.reviewedAt) : '';
+      var revFull = r.reviewedById && signs[r.reviewedById] ? (signs[r.reviewedById].full || signs[r.reviewedById].name) : revName;
       var doc = new JsPDF({ unit: 'pt', format: 'a4' });
       var W = 595.28, H = 841.89, L = 40, R = W - 40, CW = R - L, BOT = H - 38;
       var K = { y: 0, pages: [] };
@@ -625,7 +767,7 @@
       var GREY = [230, 233, 238], DARK = [92, 99, 110];
       var mark = function (v, want) { return v === want ? 'V' : ''; };
       var h = r.h;
-      var apName = ap ? (ap.full || ap.name) : (r.approvedBy || ''), apJab = ap ? (ap.jab || '') : '';
+      var apName = ap ? (ap.full || ap.name) : (r.signerName || ''), apJab = ap ? (ap.jab || '') : '';
       // kotak tanda tangan: cells = [{label, name, img, date}]
       function signBoxes(cells, w) {
         var cw = (w || CW) / cells.length, x0 = L + (CW - (w || CW)) / 2, hh = 15, bh = 60;
@@ -641,14 +783,17 @@
         K.y += bh + 4;
       }
       var docs = [];
-      var draftMain = r.status === ST.ok ? '' : 'DRAFT - ' + (r.status === ST.no ? 'DITOLAK' : 'MENUNGGU APPROVAL MANDOR');
+      var draftMain = r.status === ST.ok ? '' : 'DRAFT - ' + (r.status === ST.no ? 'DITOLAK' : r.status === ST.review || !r.status ? 'MENUNGGU REVIEW HSSE' : 'MENUNGGU APPROVAL');
       var apDate = r.approvedAt ? fmtTime(r.approvedAt) : '';
       var crDate = fmtTime(r.createdAt) || fmtTime(new Date().toISOString());
 
+      var firstDoc = true;
+      function begin(d) { docs.push(d); startDoc(d, firstDoc); firstDoc = false; }
       // ---- F004 ----
+      if (hasPji(r)) {
       K.sz = 7.8; K.pd = 2.6;
       var d4 = { lamp: 'Lampiran 6', f: 'F004', title: 'DAFTAR PERIKSA PEMERIKSAAN SEBELUM PERJALANAN', sub: '(PRE-JOURNEY INSPECTION CHECKLIST)', draft: draftMain };
-      docs.push(d4); startDoc(d4, true);
+      begin(d4);
       var c1 = [{ w: 90, t: 'No. Kendaraan' }, { w: 150, t: [h.unit, h.nopol].filter(Boolean).join(' / ') }], c2 = [{ w: 70, t: 'Pengemudi' }, { w: 205, t: h.driver }];
       [[c1, c2], [[{ w: 90, t: 'Divisi' }, { w: 150, t: h.divisi }], [{ w: 70, t: 'Tanggal' }, { w: 205, t: dmy(r.date) }]], [[{ w: 90, t: 'Departemen' }, { w: 150, t: h.dept }], [{ w: 70, t: 'Inspektor' }, { w: 205, t: r.createdBy || me() }]]].forEach(function (p) {
         var y0 = K.y; row(p[0]); var y1 = K.y; K.y = y0; row(p[1], { x: 240 + 20 }); K.y = Math.max(y1, K.y);
@@ -675,17 +820,22 @@
       K.y += 8;
       row([{ w: CW, t: 'Catatan', b: 1, fill: GREY }]);
       row([{ w: CW, t: r.pji.cat || ' ' }], { min: 40 });
-      K.y += 8; need(80); font(9, 'normal'); doc.text('Yang Memeriksa', L, K.y + 8); K.y += 12;
+      K.y += 8; need(70); font(9, 'normal'); doc.text('Direview oleh (Reviewer HSSE)', L, K.y + 8); K.y += 12;
+      row([{ w: 70, t: 'Nama' }, { w: 160, t: revFull }, { w: 70, t: 'Tanggal' }, { w: CW - 300, t: revDate }], { min: 18 });
+      row([{ w: 70, t: 'Jabatan' }, { w: 160, t: r.reviewedBy ? 'HSSE' : '' }, { w: 70, t: 'Tanda Tangan' }, { w: CW - 300, t: '' }], { min: 40 });
+      if (revSign) { try { pass().placeSign(doc, revSign, L + 300 + (CW - 300) / 2, K.y - 3, CW - 330, 34); } catch (e) { /* abaikan */ } }
+      K.y += 6; need(80); font(9, 'normal'); doc.text('Yang Memeriksa', L, K.y + 8); K.y += 12;
       var yS = K.y;
       row([{ w: 70, t: 'Nama' }, { w: 160, t: apName || '' }, { w: 70, t: 'Tanggal' }, { w: CW - 300, t: apDate ? apDate : '' }], { min: 20 });
       row([{ w: 70, t: 'Jabatan' }, { w: 160, t: apJab || (r.approvedBy ? 'Mandor / Pemilik Pekerjaan' : '') }, { w: 70, t: 'Tanda Tangan' }, { w: CW - 300, t: '' }], { min: 44 });
       if (ap && ap.img) { try { pass().placeSign(doc, ap.img, L + 300 + (CW - 300) / 2, K.y - 3, CW - 330, 38); } catch (e) { /* abaikan */ } }
       void yS;
-
+      }
+      if (!isUnit(r)) {
       // ---- F001 ----
       K.sz = 7.6; K.pd = 2.4;
       var d1 = { lamp: 'Lampiran 3', f: 'F001', title: 'FORMULIR PENILAIAN AWAL PERJALANAN', sub: '(PRE-JOURNEY ASSESSMENT)', draft: draftMain };
-      docs.push(d1); startDoc(d1, false);
+      begin(d1);
       secTitle('1. Penentuan Ruang Lingkup Perjalanan');
       var a = 130, b = CW / 2 - a, kv = function (k1, v1, k2, v2) { row([{ w: a, t: k1, fill: GREY }, { w: b, t: ': ' + (v1 || '') }, { w: a, t: k2, fill: GREY }, { w: b, t: ': ' + (v2 || '') }]); };
       kv('Tanggal Rencana', dmy(r.date), 'No. Kendaraan atau Armada', [h.unit, h.nopol].filter(Boolean).join(' / '));
@@ -718,14 +868,14 @@
       ['Catatan*: Perjalanan diwajibkan menggunakan Journey Management Plan (JMP):', 'a. Perjalanan rutin dengan faktor eskalasi pada tabel 3.', 'b. Perjalanan non rutin baik terjadwal dan/atau tidak terjadwal di luar wilayah kerja'].forEach(function (t) { doc.text(t, L, K.y + 9); K.y += 9.5; });
       if (r.jmpWhy && r.jmpWhy.length) { font(7.5, 'italic'); wrap('Alasan: ' + r.jmpWhy.join('; '), CW).forEach(function (t) { need(10); doc.text(t, L, K.y + 9); K.y += 9.5; }); }
       K.y += 10;
-      signBoxes([{ label: 'Pengemudi', name: h.driver, img: sign, date: crDate }, { label: 'Pemilik Pekerjaan', name: apName, img: ap && ap.img, date: apDate }], 360);
+      signBoxes([{ label: 'Pengemudi', name: h.driver, img: sign, date: crDate }, { label: 'Reviewer (HSSE)', name: revFull, img: revSign, date: revDate }, { label: 'Pemilik Pekerjaan', name: apName, img: ap && ap.img, date: apDate }], CW);
 
       // ---- F002 JMP ----
       if (r.jmpNeed) {
         var draftJ = r.jmpStatus === ST.ok ? '' : 'DRAFT - MENUNGGU APPROVAL OWNER';
         K.sz = 7.6; K.pd = 2.4;
         var d2 = { lamp: 'Lampiran 4', f: 'F002', title: 'FORMULIR EVALUASI RENCANA PENGELOLAAN PERJALANAN', sub: '(JOURNEY MANAGEMENT PLAN)', draft: draftJ };
-        docs.push(d2); startDoc(d2, false);
+        begin(d2);
         var jt = jmpTotal(r.jmp);
         row([{ w: CW / 5, t: 'Area', b: 1, al: 'center', fill: GREY }, { w: CW / 5, t: 'Revisi', b: 1, al: 'center', fill: GREY }, { w: CW / 5, t: 'Halaman', b: 1, al: 'center', fill: GREY }, { w: CW / 5, t: 'Tanggal Terbit', b: 1, al: 'center', fill: GREY }, { w: CW / 5, t: 'No. Dokumen', b: 1, al: 'center', fill: GREY }]);
         row([{ w: CW / 5, t: 'Field Rantau', al: 'center' }, { w: CW / 5, t: '0', al: 'center' }, { w: CW / 5, t: '1', al: 'center' }, { w: CW / 5, t: dmyS(r.date), al: 'center' }, { w: CW / 5, t: r.no, al: 'center' }]);
@@ -765,14 +915,14 @@
         K.y += 12;
         // Fungsi Pengguna = Owner / Co-Owner yang meng-approve JMP (tanda tangan otomatis)
         var fp = r.jmpStatus === ST.ok && r.jmpById ? signs[r.jmpById] : null;
-        signBoxes([{ label: 'Pengemudi', name: h.driver, img: sign, date: crDate },
-          { label: 'Fungsi Pengguna', name: fp ? (fp.full || fp.name) : (r.jmpStatus === ST.ok ? r.jmpBy : ''), img: fp && fp.img, date: r.jmpStatus === ST.ok ? fmtTime(r.jmpAt) : '' }], 360);
+        signBoxes([{ label: 'Pengemudi', name: h.driver, img: sign, date: crDate }, { label: 'Reviewer (HSSE)', name: revFull, img: revSign, date: revDate },
+          { label: 'Fungsi Pengguna', name: fp ? (fp.full || fp.name) : (r.jmpStatus === ST.ok ? r.jmpBy : ''), img: fp && fp.img, date: r.jmpStatus === ST.ok ? fmtTime(r.jmpAt) : '' }], CW);
       }
 
       // ---- F003 ----
       K.sz = 8; K.pd = 3;
       var d3 = { lamp: 'Lampiran 5', f: 'F003', title: 'DAFTAR PERIKSA PENGELOLAAN KESELAMATAN TRANSPORTASI DI DARAT', sub: '(LAND TRANSPORTATION SAFETY)', draft: draftMain };
-      docs.push(d3); startDoc(d3, false);
+      begin(d3);
       font(7.5, 'normal');
       wrap('Panduan: Pengemudi/Operator memastikan semua tindakan pengendalian/safeguards dilakukan/tersedia. Pemilik Pekerjaan memverifikasi kelengkapan dan efektivitas tindakan pengendalian. Pemilik Pekerjaan mencatatkan pembelajaran atau temuan untuk perbaikan jika ada. Pengemudi/Operator dan/atau Pemilik Pekerjaan menghentikan pekerjaan jika ada tindakan pengendalian yang tidak dilakukan atau perubahan yang belum dikelola. Safe-Work Check dilakukan sebelum atau ketika bekerja.', CW).forEach(function (t) { need(10); doc.text(t, L, K.y + 8); K.y += 9; });
       K.y += 6;
@@ -791,7 +941,13 @@
       row([{ w: tw[0], t: h.driver, al: 'center' }, { w: tw[1], t: '' }, { w: tw[2], t: crDate, al: 'center', sz: 7.5 }, { w: tw[3], t: apName, al: 'center' }, { w: tw[4], t: '' }, { w: tw[5], t: apDate, al: 'center', sz: 7.5 }], { min: 46 });
       if (sign) { try { pass().placeSign(doc, sign, L + tw[0] + tw[1] / 2, ySig + 42, tw[1] - 8, 38); } catch (e) { /* abaikan */ } }
       if (ap && ap.img) { try { pass().placeSign(doc, ap.img, L + tw[0] + tw[1] + tw[2] + tw[3] + tw[4] / 2, ySig + 42, tw[4] - 8, 38); } catch (e) { /* abaikan */ } }
+      var rw3 = [CW * 0.34, CW * 0.33, CW * 0.33];
+      row(['Nama Reviewer (HSSE)', 'Tanda tangan', 'Tanggal & waktu'].map(function (t, i) { return { w: rw3[i], t: t, b: 1, al: 'center', fill: DARK, color: [255, 255, 255], sz: 7.5 }; }));
+      var yRv = K.y;
+      row([{ w: rw3[0], t: revFull, al: 'center' }, { w: rw3[1], t: '' }, { w: rw3[2], t: revDate, al: 'center', sz: 7.5 }], { min: 40 });
+      if (revSign) { try { pass().placeSign(doc, revSign, L + rw3[0] + rw3[1] / 2, yRv + 37, rw3[1] - 10, 33); } catch (e) { /* abaikan */ } }
       row([{ w: CW * 0.34, t: 'Pekerjaan dan lokasi yang diperiksa', b: 1, fill: DARK, color: [255, 255, 255] }, { w: CW * 0.66, t: r.lts.lokasi || '' }]);
+      }
 
       // ---- footer + DRAFT per halaman ----
       var total = doc.getNumberOfPages();
@@ -808,14 +964,15 @@
       loading('Membuat PDF…');
       try {
         var sign = null;
-        if (r.id && r.id !== 'draft') { var T = await loadTtd(monthOf(r.date)).catch(function () { return {}; }); sign = T[r.id] || null; } else sign = r.sign || null;
-        var doc = await buildPdf(r, sign);
-        doc.save('Checklist_' + String(r.no || 'DRAFT').replace(/[\/\\\s]+/g, '_') + '_' + String(r.h.unit || '').replace(/[\/\\\s]+/g, '_') + '.pdf');
+        var rev = null;
+        if (r.id && r.id !== 'draft') { var T = await loadTtd(monthOf(r.date)).catch(function () { return {}; }); sign = T[r.id] || null; rev = T[r.id + ':rev'] || null; } else sign = r.sign || null;
+        var doc = await buildPdf(r, sign, rev);
+        doc.save((isUnit(r) ? 'UnitInspection_' : 'Checklist_') + String(r.no || 'DRAFT').replace(/[\/\\\s]+/g, '_') + '_' + String(r.h.unit || '').replace(/[\/\\\s]+/g, '_') + '.pdf');
       } catch (e) { console.error(e); toast('Gagal membuat PDF: ' + e.message, true); }
       finally { loading(false); }
     }
     function previewForm() {
-      var f = clone(C.form), need = jmpNeed(f);
+      var f = clone(C.form), need = isUnit(f) ? [] : jmpNeed(f);
       var r = Object.assign(f, { id: 'draft', no: f.no || 'DRAFT', status: '', jmpNeed: need.length > 0, jmpWhy: need, jmpStatus: need.length ? ST.pending : null, createdBy: f.createdBy || me(), createdAt: f.createdAt || new Date().toISOString() });
       downloadPdf(r);
     }
@@ -839,13 +996,20 @@
       var act = a.getAttribute('data-ck'), id = a.getAttribute('data-id');
       if (a.tagName !== 'A') e.preventDefault();
       if (act === 'tab') { C.filt = a.getAttribute('data-v'); renderList(); }
+      else if (act === 'kind') { C.kind = a.getAttribute('data-v'); renderList(); }
+      else if (act === 'review') review(id);
+      else if (act === 'pick-unit') {
+        var un = (C.units || []).filter(function (x) { return x.id === id; })[0]; if (!un) return;
+        if (a.getAttribute('data-done') && !confirm('Unit ini sudah punya Unit Inspection pada tanggal ini. Buat lagi (mis. setelah ganti shift)?')) return;
+        C.form = blankUnit(un, C.unitDate); drawForm(); window.scrollTo(0, 0);
+      }
       else if (act === 'refresh') { C.months = {}; renderList(true); }
       else if (act === 'pick') {
         var t = (C.trips || []).filter(function (x) { return x.id === id; })[0]; if (!t) return;
         if (a.getAttribute('data-done') && !confirm('Armada ini sudah punya checklist. Buat checklist lagi (mis. shift berikutnya)?')) return;
         C.form = blankForm(t); drawForm(); window.scrollTo(0, 0);
       }
-      else if (act === 'discard') { if (confirm('Batalkan isian ini & pilih armada lain?')) { C.form = null; clearDraft(); renderNew(); } }
+      else if (act === 'discard') { var kd = C.form && isUnit(C.form) ? 'unit' : 'trip'; if (confirm('Batalkan isian ini & pilih ' + (kd === 'unit' ? 'unit' : 'armada') + ' lain?')) { C.form = null; clearDraft(kd); if (kd === 'unit') renderUnitNew(); else renderNew(); } }
       else if (act === 'back') { if (C.form && C.form.id) C.form = null; }
       else if (act === 'pji-all') { PJI_KEYS.forEach(function (k) { if (!C.form.pji.a[k[0]]) C.form.pji.a[k[0]] = 'Y'; }); redraw(); }
       else if (act === 'esc-none') { ESC.forEach(function (t, i) { if (!C.form.pja.esc[i + 1]) C.form.pja.esc[i + 1] = 'T'; }); redraw(); }
@@ -871,6 +1035,7 @@
       var t = e.target;
       if (t.id === 'ckMonth') { C.month = t.value || null; renderList(); return; }
       if (t.id === 'ckTripDate') { C.tripDate = t.value || today(); renderNew(); return; }
+      if (t.id === 'ckUnitDate') { C.unitDate = t.value || today(); renderUnitNew(); return; }
       if (!C.form) return;
       if (t.hasAttribute('data-ckc')) { C.form.lts.c[t.getAttribute('data-ckc')] = t.checked; t.closest('.cek-lts').classList.toggle('on', t.checked); saveDraft(); return; }
       if (t.hasAttribute('data-ckf')) {
@@ -882,9 +1047,9 @@
 
     function pendingCount() {
       var n = 0;
-      Object.keys(C.months).forEach(function (m) { (C.months[m] || []).forEach(function (r) { if ((r.status === ST.pending && canApprove()) || (r.jmpNeed && r.jmpStatus === ST.pending && canJmp())) n++; }); });
+      Object.keys(C.months).forEach(function (m) { (C.months[m] || []).forEach(function (r) { if ((r.status === ST.review && canReview()) || (r.status === ST.pending && canApprove()) || (r.jmpNeed && r.jmpStatus === ST.pending && canJmp())) n++; }); });
       return n;
     }
-    return { render: render, pendingCount: pendingCount, reset: function () { C.months = {}; C.ttd = {}; C.form = null; } };
+    return { render: render, pendingCount: pendingCount, reset: function () { C.months = {}; C.ttd = {}; C.form = null; C.filt = null; C.kind = ''; C.month = null; } };
   };
 })(typeof window !== 'undefined' ? window : this);
