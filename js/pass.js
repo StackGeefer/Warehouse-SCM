@@ -447,9 +447,9 @@
 
     // ================= Tanda tangan (Owner / Co-Owner) =================
     function signCard() {
-      if (!canApprove()) return '';
+      if (!canApprove() && !(ctx.canSign && ctx.canSign())) return '';
       return '<div class="card card-pad" style="margin-top:16px" id="signCard"><h4 class="section-title">Tanda tangan &amp; profil penyetuju</h4>' +
-        '<p class="small muted" style="margin-top:0">Nama &amp; tanda tangan ini otomatis menjadi <b>Pengirim</b> di PDF Pass Keluar, dan tertempel di dokumen <b>Penerimaan Barang</b> (BASTB, SPB, LHPB, Form Denda) saat Anda meng-approve. Disimpan terenkripsi.</p><div id="signBody" class="small muted">Memuat…</div></div>';
+        '<p class="small muted" style="margin-top:0">Nama &amp; tanda tangan ini otomatis menjadi <b>Pengirim</b> di PDF Pass Keluar, dan tertempel di dokumen <b>Penerimaan Barang</b> (BASTB, SPB, LHPB, Form Denda) serta <b>Checklist Inspection</b> Angkutan Berat (sebagai Pemilik Pekerjaan) saat Anda meng-approve. Disimpan terenkripsi.</p><div id="signBody" class="small muted">Memuat…</div></div>';
     }
     async function fillSignCard() {
       var box = document.getElementById('signBody');
