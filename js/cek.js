@@ -14,8 +14,10 @@
   'use strict';
   var DIR = 'data/fleet/cek/';
   // Alur: dibuat Operator/HSSE -> Review HSSE (tanda tangan reviewer) -> Approval Mandor / Owner / Co-Owner
-  var ST = { review: 'Menunggu Review HSSE', pending: 'Menunggu Approval', ok: 'Disetujui', no: 'Ditolak' };
-  var ST_CLS = { 'Menunggu Review HSSE': 'warn', 'Menunggu Approval': 'warn', 'Disetujui': 'ok', 'Ditolak': 'bad' };
+  // Unit Inspection (F004 harian) tanpa approval: langsung "Tersubmit" dengan tanda tangan operator/pengemudi
+  var ST = { review: 'Menunggu Review HSSE', pending: 'Menunggu Approval', ok: 'Disetujui', no: 'Ditolak', done: 'Tersubmit' };
+  var ST_CLS = { 'Menunggu Review HSSE': 'warn', 'Menunggu Approval': 'warn', 'Disetujui': 'ok', 'Ditolak': 'bad', 'Tersubmit': 'ok' };
+  var TAB_UNIT = 'Unit Inspection';
   var BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
   var TKO = 'TKO No. B8-079/PHE04000/2026-S9';
   var DRAFT_KEY = 'mw:cek-draft:';
@@ -257,32 +259,32 @@
       try { await Promise.all(visibleMonths().map(function (m) { return loadMonth(m, force); })); }
       catch (e) { v.innerHTML = '<div class="card card-pad"><b>Gagal memuat</b><div class="small muted">' + esc(e.message) + '</div></div>'; return; }
       if (ctx.route() !== 'angber-cek' || ctx.routeArg()) return;
-      var all = allLoaded();
+      var all = allLoaded(), trips = all.filter(function (r) { return !isUnit(r); }), units = all.filter(isUnit);
       if (!C.filt) C.filt = defaultTab();
       var cnt = { jmp: 0 };
-      all.forEach(function (r) { cnt[r.status] = (cnt[r.status] || 0) + 1; if (r.jmpNeed && r.jmpStatus === ST.pending) cnt.jmp++; });
-      var tabs = [[ST.review, cnt[ST.review] || 0], [ST.pending, cnt[ST.pending] || 0], ['JMP menunggu', cnt.jmp], [ST.ok, cnt[ST.ok] || 0], [ST.no, cnt[ST.no] || 0], ['Semua', all.length]];
-      var list = all.filter(function (r) {
-        if (C.kind === 'unit' && !isUnit(r)) return false;
-        if (C.kind === 'trip' && isUnit(r)) return false;
+      trips.forEach(function (r) { cnt[r.status] = (cnt[r.status] || 0) + 1; if (r.jmpNeed && r.jmpStatus === ST.pending) cnt.jmp++; });
+      var tabs = [[ST.review, cnt[ST.review] || 0], [ST.pending, cnt[ST.pending] || 0], ['JMP menunggu', cnt.jmp], [ST.ok, cnt[ST.ok] || 0], [ST.no, cnt[ST.no] || 0], [TAB_UNIT, units.length], ['Semua', trips.length]];
+      var uTab = C.filt === TAB_UNIT;
+      var list = uTab ? units.slice().sort(function (a, b) { return b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || ''); }) : trips.filter(function (r) {
         if (C.filt === 'Semua') return true;
         if (C.filt === 'JMP menunggu') return r.jmpNeed && r.jmpStatus === ST.pending;
         return r.status === C.filt;
       });
-      var kinds = [['', 'Semua jenis'], ['unit', 'Unit Inspection (F004)'], ['trip', 'Checklist Perjalanan']];
-      v.innerHTML = dailyHtml() +
+      v.innerHTML =
         '<div class="card card-pad toolbar" style="margin:0 0 10px">' + tabs.map(function (t) {
-          return '<span class="chip-toggle' + (C.filt === t[0] ? ' on' : '') + '" data-ck="tab" data-v="' + esc(t[0]) + '">' + esc(t[0]) + ' <b>' + t[1] + '</b></span>';
+          return '<span class="chip-toggle' + (C.filt === t[0] ? ' on' : '') + (t[0] === TAB_UNIT ? ' cek-tab-unit' : '') + '" data-ck="tab" data-v="' + esc(t[0]) + '">' + esc(t[0]) + ' <b>' + t[1] + '</b></span>';
         }).join('') + '</div>' +
-        '<div class="card card-pad toolbar" style="margin:0 0 14px">' + kinds.map(function (k) {
-          return '<span class="chip-toggle' + (C.kind === k[0] ? ' on' : '') + '" data-ck="kind" data-v="' + k[0] + '">' + esc(k[1]) + '</span>';
-        }).join('') +
-        '<span class="spacer"></span><label class="small muted">Bulan <input class="input sm" type="month" id="ckMonth" value="' + esc(C.month || '') + '" title="Kosong = bulan ini & bulan lalu"></label>' +
+        '<div class="card card-pad toolbar" style="margin:0 0 14px">' +
+        '<label class="small muted">Bulan <input class="input sm" type="month" id="ckMonth" value="' + esc(C.month || '') + '" title="Kosong = bulan ini & bulan lalu"></label>' +
         '<button class="btn sm" data-ck="refresh">Muat ulang</button>' +
-        (canCreate() ? '<a class="btn" href="#/angber-cek/unit">+ Create Unit Inspection</a><a class="btn primary" href="#/angber-cek/baru">+ Create Checklist</a>' : '') + '</div>' +
+        (uTab && units.length ? '<button class="btn sm" data-ck="excel-unit">Export Excel rekap</button>' : '') +
+        '<span class="spacer"></span>' +
+        (canCreate() ? '<a class="btn primary" href="#/angber-cek/unit">+ Create Unit Inspection</a><a class="btn primary" href="#/angber-cek/baru">+ Create Checklist</a>' : '') + '</div>' +
+        (uTab ? dailyHtml() : '') +
         (list.length ? '<div class="cek-list">' + list.map(cardHtml).join('') + '</div>'
-          : '<div class="card empty"><h3>Belum ada data' + (C.filt === 'Semua' ? '' : ' ' + esc(C.filt.toLowerCase())) + '</h3><p>' + (canCreate() ? '<b>Create Unit Inspection</b> wajib setiap hari untuk setiap unit (jalan atau tidak). <b>Create Checklist</b> saat unit akan jalan — pilih dari Reservasi Armada.' : 'Dibuat oleh Operator / HSSE.') + '</p></div>');
-      ctx.fleet().loadMaster().then(function () { var d = document.getElementById('ckDaily'); if (d && ctx.route() === 'angber-cek' && !ctx.routeArg()) d.outerHTML = dailyHtml(); }).catch(function () {});
+          : '<div class="card empty"><h3>Belum ada ' + (uTab ? 'Unit Inspection' : 'checklist' + (C.filt === 'Semua' ? '' : ' ' + esc(C.filt.toLowerCase()))) + '</h3><p>' +
+            (uTab ? 'Unit Inspection (F004) wajib diisi Operator <b>setiap hari untuk setiap unit</b>, jalan atau tidak — klik <b>+ Create Unit Inspection</b>.' : canCreate() ? 'Klik <b>+ Create Checklist</b> saat unit akan jalan — pilih dari Reservasi / Riwayat Armada.' : 'Checklist dibuat oleh Operator / HSSE.') + '</p></div>');
+      if (uTab) ctx.fleet().loadMaster().then(function () { var d = document.getElementById('ckDaily'); if (d && ctx.route() === 'angber-cek' && !ctx.routeArg()) d.outerHTML = dailyHtml(); }).catch(function () {});
     }
     // Kepatuhan harian: unit yang sudah / belum Unit Inspection hari ini
     function dailyHtml() {
@@ -295,12 +297,16 @@
     }
     function cardHtml(r) {
       var unit = isUnit(r), ps = hasPji(r) ? pjiSummary(r.pji) : null, jt = r.jmpNeed ? jmpTotal(r.jmp) : null;
-      var acts = ['<button class="btn sm" data-ck="pdf" data-id="' + esc(r.id) + '">' + (r.status === ST.ok ? 'Download PDF' : 'Preview PDF') + '</button>'];
+      var acts = ['<button class="btn sm" data-ck="pdf" data-id="' + esc(r.id) + '">' + (r.status === ST.ok || r.status === ST.done ? 'Download PDF' : 'Preview PDF') + '</button>'];
+      if (unit) {
+        if (r.createdById === S.user.id || ctx.isOwner()) acts.push('<a class="btn sm" href="#/angber-cek/edit-' + esc(r.id) + '">Edit</a>', '<button class="btn sm danger" data-ck="delete" data-id="' + esc(r.id) + '">Hapus</button>');
+      } else {
       if (r.status === ST.review && canReview()) acts.unshift('<button class="btn sm primary" data-ck="review" data-id="' + esc(r.id) + '">Review &amp; tanda tangan</button><button class="btn sm" data-ck="reject" data-id="' + esc(r.id) + '">Tolak</button>');
       if (r.status === ST.pending && canApprove()) acts.unshift('<button class="btn sm primary" data-ck="approve" data-id="' + esc(r.id) + '">Approve ' + (unit ? 'Unit Inspection' : 'F001 · F003') + '</button><button class="btn sm" data-ck="reject" data-id="' + esc(r.id) + '">Tolak</button>');
       if (r.jmpNeed && r.jmpStatus === ST.pending && canJmp()) acts.unshift('<button class="btn sm primary" data-ck="approve-jmp" data-id="' + esc(r.id) + '">Approve JMP</button>');
       if (r.status !== ST.ok && (r.createdById === S.user.id || canReview() || canApprove()) && canCreate()) acts.push('<a class="btn sm" href="#/angber-cek/edit-' + esc(r.id) + '">Edit</a>');
       if ((r.status !== ST.ok && r.createdById === S.user.id) || canJmp()) acts.push('<button class="btn sm danger" data-ck="delete" data-id="' + esc(r.id) + '" title="Hapus">Hapus</button>');
+      }
       var ui = !unit ? unitInsp(r.h.unit, r.date) : null;
       return '<div class="card cek-card' + (unit ? ' cek-unit' : '') + '"><div class="cek-top"><div><span class="badge ' + (unit ? 'bau' : 'ro') + '">' + (unit ? 'Unit Inspection' : 'Checklist Perjalanan') + '</span> <b class="mono">' + esc(r.no) + '</b> ' + badge(r.status) +
         (unit ? '' : r.jmpNeed ? ' <span class="badge ' + (r.jmpStatus === ST.ok ? 'ok' : 'warn') + '">JMP ' + (r.jmpStatus === ST.ok ? 'disetujui' : 'menunggu Owner') + '</span>' : ' <span class="badge">JMP tidak wajib</span>') +
@@ -504,13 +510,34 @@
         }).join('') +
         fld('Catatan', '<textarea class="input" rows="2" data-ckf="pji.cat">' + esc(f.pji.cat || '') + '</textarea>', 'wide') + '</div>';
     }
+    // pilihan Operator / Pengemudi: default driver unit (master armada), driver lain (jenis sama dulu), atau ketik manual
+    function driverSel(f) {
+      var M = (S.fleet && S.fleet.master) || {}, units = M.units || [], drivers = M.drivers || [];
+      var u = units.filter(function (x) { return x.id === f.h.unit; })[0] || {}, type = (u.type || f.h.jenis || '').toLowerCase();
+      var names = [], seen = {};
+      function add(n) { n = String(n || '').trim(); if (n && !seen[n.toLowerCase()]) { seen[n.toLowerCase()] = 1; names.push(n); } }
+      add(u.driver);
+      drivers.filter(function (d) { return String(d.type || '').toLowerCase() === type; }).forEach(function (d) { add(d.name); });
+      drivers.forEach(function (d) { add(d.name); });
+      units.forEach(function (x) { add(x.driver); });
+      if (f.h.driver && !seen[f.h.driver.toLowerCase()]) f.h.driverManual = true;
+      if (f.h.driverManual) return inp('h.driver', f.h.driver, 'Ketik nama operator / pengemudi') + '<a href="#" class="small" data-ck="drv-list">← pilih dari daftar</a>';
+      return '<select class="select" data-ckf="h.driver">' + (f.h.driver ? '' : '<option value="" selected>— pilih —</option>') + names.map(function (n) { return '<option' + (n === f.h.driver ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') +
+        '<option value="__other">Lainnya (ketik nama)…</option></select>' + (u.driver ? '<div class="small muted">Default unit ini: ' + esc(u.driver) + '</div>' : '');
+    }
     function drawUnitForm(f, head) {
       var h = f.h;
       var A = '<div class="card card-pad cek-sec"><h4 class="section-title">A. Data Unit</h4><div class="cek-grid">' +
         fld('Tanggal inspeksi', inp('date', f.date, '', 'date')) + fld('No. Kendaraan / Unit', inp('h.unit', h.unit)) + fld('No. Polisi', inp('h.nopol', h.nopol)) +
-        fld('Jenis / Merk kendaraan', inp('h.jenis', h.jenis)) + fld('Operator / Pengemudi', inp('h.driver', h.driver)) +
+        fld('Jenis / Merk kendaraan', inp('h.jenis', h.jenis)) + '<div class="fleet-fld"><span>Operator / Pengemudi</span>' + driverSel(f) + '</div>' +
         fld('Divisi', inp('h.divisi', h.divisi, 'opsional')) + fld('Departemen', inp('h.dept', h.dept, 'opsional')) + '</div></div>';
-      view().innerHTML = head + A + pjiHtml(f, 'B. ') + footHtml(f, false);
+      var SG = '<div class="card card-pad cek-sec"><h4 class="section-title">C. Tanda Tangan Operator / Pengemudi <span class="small muted">(wajib — tertempel di F004 sebagai Yang Memeriksa)</span></h4>' +
+        '<div class="cek-sign-wrap"><canvas id="ckSign" width="600" height="200"></canvas>' + (f.sign ? '<img class="cek-sign-old" src="' + f.sign + '" alt="Tanda tangan">' : '') + '</div>' +
+        '<div class="toolbar"><button class="btn sm" data-ck="sign-clear">Hapus tanda tangan</button><span class="small muted">' + esc(h.driver || 'Operator / Pengemudi') + '</span></div></div>';
+      var foot = '<div class="card card-pad cek-submit"><div class="small muted">Unit Inspection tidak perlu approval — kewajiban harian Operator. Draft tersimpan otomatis di perangkat ini.</div>' +
+        '<div class="toolbar"><button class="btn" data-ck="preview">Preview PDF</button><button class="btn primary" data-ck="submit">Submit</button></div></div>';
+      view().innerHTML = head + A + pjiHtml(f, 'B. ') + SG + foot;
+      initSign();
       saveDraft();
     }
 
@@ -554,7 +581,7 @@
         var noKet = PJI_KEYS.filter(function (k) { return f.pji.a[k[0]] === 'T' && !(f.pji.k[k[0]] || '').trim(); });
         if (noKet.length) miss.push('F004: keterangan untuk butir "Tidak" (' + noKet.map(function (k) { return k[1]; }).slice(0, 3).join(', ') + ')');
       }
-      if (isUnit(f)) return miss;
+      if (isUnit(f)) { if (!f.sign) miss.push('Tanda tangan operator / pengemudi'); return miss; }
       if (!f.h.jamBerangkat) miss.push('Waktu berangkat');
       var escBlank = ESC.filter(function (t, i) { return !f.pja.esc[i + 1]; }).length;
       if (escBlank) miss.push('F001: ' + escBlank + ' faktor eskalasi belum dijawab');
@@ -584,7 +611,7 @@
           if (f.id) {
             return list.map(function (x) {
               if (x.id !== f.id) return x;
-              var nx = Object.assign({}, x, body, { status: ST.review, updatedBy: me(), updatedAt: at, jmpStatus: body.jmpNeed ? ST.pending : null });
+              var nx = Object.assign({}, x, body, { status: unit ? ST.done : ST.review, updatedBy: me(), updatedAt: at, jmpStatus: body.jmpNeed ? ST.pending : null });
               ['approvedBy', 'approvedById', 'approvedAt', 'signerId', 'signerName', 'rejectBy', 'rejectNote', 'rejectAt', 'jmpBy', 'jmpById', 'jmpAt', 'reviewedBy', 'reviewedById', 'reviewedAt'].forEach(function (k) { delete nx[k]; });
               return nx;
             });
@@ -592,13 +619,13 @@
           var pre = unit ? 'UI-' : 'CHK-';
           var seq = list.filter(function (x) { return String(x.no || '').indexOf(pre) === 0; }).reduce(function (a, x) { var n = +String(x.no || '').split('-').pop(); return n > a ? n : a; }, 0) + 1;
           no = pre + m.slice(2, 4) + m.slice(5, 7) + '-' + String(seq).padStart(3, '0');
-          list.push(Object.assign(body, { id: id, no: no, status: ST.review, jmpStatus: body.jmpNeed ? ST.pending : null, createdBy: me(), createdById: S.user.id, createdAt: at }));
+          list.push(Object.assign(body, { id: id, no: no, status: unit ? ST.done : ST.review, jmpStatus: body.jmpNeed ? ST.pending : null, createdBy: me(), createdById: S.user.id, createdAt: at }));
           return list;
         }, 'Checklist Inspection: ' + (f.id ? 'ubah ' + no : 'ajukan ' + (unit ? 'Unit Inspection' : 'checklist')) + ' ' + f.h.unit + ' ' + f.date + ' (' + me() + ')',
-        unit ? null : function (T) { if (sign) T[id] = sign; else delete T[id]; });
+        function (T) { if (sign) T[id] = sign; else delete T[id]; });
         if (!f.id) clearDraft(unit ? 'unit' : 'trip');
-        C.form = null; C.filt = ST.review; C.month = null;
-        toast((unit ? 'Unit Inspection ' : 'Checklist ') + (no || '') + ' diajukan — menunggu Review HSSE' + (need.length ? ' (JMP: approval Owner)' : ''));
+        C.form = null; C.filt = unit ? TAB_UNIT : ST.review; C.month = null;
+        toast(unit ? 'Unit Inspection ' + (no || '') + ' tersubmit' : 'Checklist ' + (no || '') + ' diajukan — menunggu Review HSSE' + (need.length ? ' (JMP: approval Owner)' : ''));
         location.hash = '#/angber-cek';
       } catch (e) { toast('Gagal menyimpan: ' + e.message, true); }
       finally { loading(false); }
@@ -783,7 +810,7 @@
         K.y += bh + 4;
       }
       var docs = [];
-      var draftMain = r.status === ST.ok ? '' : 'DRAFT - ' + (r.status === ST.no ? 'DITOLAK' : r.status === ST.review || !r.status ? 'MENUNGGU REVIEW HSSE' : 'MENUNGGU APPROVAL');
+      var draftMain = r.status === ST.ok || r.status === ST.done || (isUnit(r) && !r.id) ? '' : isUnit(r) && r.id === 'draft' ? 'DRAFT - BELUM SUBMIT' : 'DRAFT - ' + (r.status === ST.no ? 'DITOLAK' : r.status === ST.review || !r.status ? 'MENUNGGU REVIEW HSSE' : 'MENUNGGU APPROVAL');
       var apDate = r.approvedAt ? fmtTime(r.approvedAt) : '';
       var crDate = fmtTime(r.createdAt) || fmtTime(new Date().toISOString());
 
@@ -820,6 +847,12 @@
       K.y += 8;
       row([{ w: CW, t: 'Catatan', b: 1, fill: GREY }]);
       row([{ w: CW, t: r.pji.cat || ' ' }], { min: 40 });
+      if (isUnit(r)) {
+        K.y += 8; need(70); font(9, 'normal'); doc.text('Yang Memeriksa', L, K.y + 8); K.y += 12;
+        row([{ w: 70, t: 'Nama' }, { w: 160, t: h.driver || '' }, { w: 70, t: 'Tanggal' }, { w: CW - 300, t: crDate }], { min: 20 });
+        row([{ w: 70, t: 'Jabatan' }, { w: 160, t: 'Operator / Pengemudi' }, { w: 70, t: 'Tanda Tangan' }, { w: CW - 300, t: '' }], { min: 44 });
+        if (sign) { try { pass().placeSign(doc, sign, L + 300 + (CW - 300) / 2, K.y - 3, CW - 330, 38); } catch (e) { /* abaikan */ } }
+      } else {
       K.y += 8; need(70); font(9, 'normal'); doc.text('Direview oleh (Reviewer HSSE)', L, K.y + 8); K.y += 12;
       row([{ w: 70, t: 'Nama' }, { w: 160, t: revFull }, { w: 70, t: 'Tanggal' }, { w: CW - 300, t: revDate }], { min: 18 });
       row([{ w: 70, t: 'Jabatan' }, { w: 160, t: r.reviewedBy ? 'HSSE' : '' }, { w: 70, t: 'Tanda Tangan' }, { w: CW - 300, t: '' }], { min: 40 });
@@ -829,6 +862,7 @@
       row([{ w: 70, t: 'Nama' }, { w: 160, t: apName || '' }, { w: 70, t: 'Tanggal' }, { w: CW - 300, t: apDate ? apDate : '' }], { min: 20 });
       row([{ w: 70, t: 'Jabatan' }, { w: 160, t: apJab || (r.approvedBy ? 'Mandor / Pemilik Pekerjaan' : '') }, { w: 70, t: 'Tanda Tangan' }, { w: CW - 300, t: '' }], { min: 44 });
       if (ap && ap.img) { try { pass().placeSign(doc, ap.img, L + 300 + (CW - 300) / 2, K.y - 3, CW - 330, 38); } catch (e) { /* abaikan */ } }
+      }
       void yS;
       }
       if (!isUnit(r)) {
@@ -971,6 +1005,66 @@
       } catch (e) { console.error(e); toast('Gagal membuat PDF: ' + e.message, true); }
       finally { loading(false); }
     }
+    async function excelUnits() {
+      var rows = allLoaded().filter(isUnit).sort(function (a, b) { return a.date.localeCompare(b.date) || a.h.unit.localeCompare(b.h.unit); });
+      if (!rows.length) { toast('Belum ada Unit Inspection pada bulan yang tampil', true); return; }
+      loading('Menyiapkan Excel…');
+      try {
+        var ExcelJS = await ctx.loadExcelJS(), wb = new ExcelJS.Workbook(), BLUE = 'FF0A5CC2';
+        var thin = { style: 'thin', color: { argb: 'FFC5D0DE' } }, border = { top: thin, left: thin, bottom: thin, right: thin };
+        var ms = visibleMonths().slice().sort(), title = 'REKAP UNIT INSPECTION (F004 PRE-JOURNEY INSPECTION) — ' + ms.map(function (m) { return BULAN[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4); }).join(' & ');
+        // Sheet 1: rekap per inspeksi
+        var ws = wb.addWorksheet('Rekap Unit Inspection', { views: [{ state: 'frozen', ySplit: 4 }] });
+        var cols = [['No', 5], ['No. Dokumen', 14], ['Tanggal', 12], ['Unit', 10], ['No. Polisi', 13], ['Jenis', 16], ['Operator / Pengemudi', 22], ['Ya', 6], ['Tidak', 7], ['N/A', 6], ['Butir Tidak & Keterangan', 60], ['Catatan', 30], ['Dibuat oleh', 16], ['Waktu Submit', 17]];
+        cols.forEach(function (c, i) { ws.getColumn(i + 1).width = c[1]; });
+        ws.mergeCells(1, 1, 1, cols.length); ws.getCell(1, 1).value = title; ws.getCell(1, 1).font = { bold: true, size: 13, color: { argb: BLUE } };
+        ws.mergeCells(2, 1, 2, cols.length); ws.getCell(2, 1).value = 'PT Pertamina EP — Field Rantau · Angkutan Berat · ' + TKO + '-F004'; ws.getCell(2, 1).font = { size: 9, color: { argb: 'FF475569' } };
+        var hr = ws.getRow(4); cols.forEach(function (c, i) { hr.getCell(i + 1).value = c[0]; });
+        hr.eachCell(function (cl) { cl.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cl.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BLUE } }; cl.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }; cl.border = border; });
+        hr.height = 30;
+        rows.forEach(function (r, i) {
+          var ps = pjiSummary(r.pji), bad = PJI_KEYS.filter(function (k) { return r.pji.a[k[0]] === 'T'; }).map(function (k) { return k[1] + (r.pji.k[k[0]] ? ' (' + r.pji.k[k[0]] + ')' : ''); });
+          var row = ws.getRow(5 + i);
+          row.values = [i + 1, r.no, new Date(r.date + 'T00:00:00'), r.h.unit, r.h.nopol || '', r.h.jenis || '', r.h.driver || '', ps.y, ps.t, ps.na, bad.join('; ') || '-', r.pji.cat || '', r.createdBy || '', r.createdAt ? new Date(r.createdAt) : ''];
+          row.getCell(3).numFmt = 'dd/mm/yyyy'; row.getCell(14).numFmt = 'dd/mm/yyyy hh:mm';
+          row.eachCell({ includeEmpty: true }, function (cl, c) { cl.border = border; cl.alignment = { vertical: 'top', wrapText: c === 11 || c === 12 }; });
+          if (ps.t) row.getCell(9).font = { bold: true, color: { argb: 'FFC81E1E' } };
+        });
+        ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: cols.length } };
+        // Sheet 2: kepatuhan harian (unit x tanggal)
+        var units = ((S.fleet && S.fleet.master && S.fleet.master.units) || []).map(function (u) { return u.id; });
+        rows.forEach(function (r) { if (units.indexOf(r.h.unit) < 0) units.push(r.h.unit); });
+        var days = [];
+        ms.forEach(function (m) {
+          var n = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate(), last = m === monthOf(today()) ? +today().slice(8, 10) : n;
+          for (var d = 1; d <= last; d++) days.push(m + '-' + pad(d));
+        });
+        var ws2 = wb.addWorksheet('Kepatuhan Harian', { views: [{ state: 'frozen', xSplit: 1, ySplit: 2 }] });
+        ws2.getCell(1, 1).value = 'Kepatuhan Unit Inspection harian (V = sudah diisi)'; ws2.getCell(1, 1).font = { bold: true, color: { argb: BLUE } };
+        ws2.getColumn(1).width = 12;
+        var h2 = ws2.getRow(2); h2.getCell(1).value = 'Unit';
+        days.forEach(function (d, i) { h2.getCell(i + 2).value = +d.slice(8, 10) + '/' + +d.slice(5, 7); ws2.getColumn(i + 2).width = 5.2; });
+        h2.getCell(days.length + 2).value = 'Total'; ws2.getColumn(days.length + 2).width = 7;
+        h2.eachCell(function (cl) { cl.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 9 }; cl.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BLUE } }; cl.alignment = { horizontal: 'center' }; cl.border = border; });
+        var has = {}; rows.forEach(function (r) { has[r.h.unit + '|' + r.date] = 1; });
+        units.forEach(function (u, i) {
+          var row = ws2.getRow(3 + i), tot = 0;
+          row.getCell(1).value = u; row.getCell(1).font = { bold: true };
+          days.forEach(function (d, j) {
+            var ok = has[u + '|' + d], cl = row.getCell(j + 2);
+            if (ok) tot++;
+            cl.value = ok ? 'V' : '';
+            cl.alignment = { horizontal: 'center' }; cl.border = border;
+            cl.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ok ? 'FFE6F6EC' : 'FFFDECEC' } };
+          });
+          row.getCell(days.length + 2).value = tot + '/' + days.length; row.getCell(days.length + 2).border = border;
+        });
+        var buf = await wb.xlsx.writeBuffer();
+        var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        a.download = 'Rekap_Unit_Inspection_' + ms.join('_') + '.xlsx'; document.body.appendChild(a); a.click(); a.remove();
+      } catch (e) { toast('Gagal membuat Excel: ' + e.message, true); }
+      finally { loading(false); }
+    }
     function previewForm() {
       var f = clone(C.form), need = isUnit(f) ? [] : jmpNeed(f);
       var r = Object.assign(f, { id: 'draft', no: f.no || 'DRAFT', status: '', jmpNeed: need.length > 0, jmpWhy: need, jmpStatus: need.length ? ST.pending : null, createdBy: f.createdBy || me(), createdAt: f.createdAt || new Date().toISOString() });
@@ -996,7 +1090,8 @@
       var act = a.getAttribute('data-ck'), id = a.getAttribute('data-id');
       if (a.tagName !== 'A') e.preventDefault();
       if (act === 'tab') { C.filt = a.getAttribute('data-v'); renderList(); }
-      else if (act === 'kind') { C.kind = a.getAttribute('data-v'); renderList(); }
+      else if (act === 'excel-unit') excelUnits();
+      else if (act === 'drv-list') { C.form.h.driverManual = false; C.form.h.driver = ''; redraw(); }
       else if (act === 'review') review(id);
       else if (act === 'pick-unit') {
         var un = (C.units || []).filter(function (x) { return x.id === id; })[0]; if (!un) return;
@@ -1040,6 +1135,7 @@
       if (t.hasAttribute('data-ckc')) { C.form.lts.c[t.getAttribute('data-ckc')] = t.checked; t.closest('.cek-lts').classList.toggle('on', t.checked); saveDraft(); return; }
       if (t.hasAttribute('data-ckf')) {
         var n = t.getAttribute('data-ckf');
+        if (n === 'h.driver' && t.value === '__other') { C.form.h.driverManual = true; C.form.h.driver = ''; redraw(); var di = document.querySelector('[data-ckf="h.driver"]'); if (di) di.focus(); return; }
         onField(n, t.value); saveDraft();
         if (REDRAW[n] || n.indexOf('jmps.') === 0) redraw();
       }
