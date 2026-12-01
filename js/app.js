@@ -51,7 +51,7 @@
   };
 
   // Repo GitHub tempat data website disimpan (bisa diganti di Pengaturan)
-  var APP_VERSION = '20261201d'; // samakan dengan ?v= di index.html setiap rilis
+  var APP_VERSION = '20261201e'; // samakan dengan ?v= di index.html setiap rilis
   var DEFAULT_REPO = 'StackGeefer/Warehouse-SCM';
   var GH_BRANCH = 'main';
   var RECENT_MS = 15 * 60 * 1000;
@@ -1839,7 +1839,7 @@
         '<input class="input sm" data-rpw type="password" placeholder="Password orang tsb (wajib)" autocomplete="new-password" style="width:200px">' +
         '<button class="btn sm" data-act="set-role" data-id="' + esc(u.id) + '">Simpan</button>' +
         '<button class="btn sm danger" data-act="del-user" data-id="' + esc(u.id) + '">' + ICON.trash + '</button>';
-      return '<tr><td><b>' + esc(u.name) + '</b>' + (me ? ' <span class="badge ro">Anda</span>' : '') + '</td><td>' + roleBadge(u.role) + warn + '</td>' +
+      return '<tr class="user-row" data-uid="' + esc(u.id) + '"><td><span class="drag-h" title="Tahan &amp; geser untuk mengubah urutan">⋮⋮</span><b>' + esc(u.name) + '</b>' + (me ? ' <span class="badge ro">Anda</span>' : '') + '</td><td>' + roleBadge(u.role) + warn + '</td>' +
         '<td class="right"><div class="toolbar" style="justify-content:flex-end">' + userTools(u) + ctl + '</div></td></tr>';
     }).join('');
     var tok = Store.load('ghToken'), adm = localVal('admin') || window.MW_ADMIN, shared = !!(adm && adm.tok && S.adminKey);
@@ -2633,6 +2633,67 @@
         saveCart(); refreshCOTotals();
       }
     }
+  });
+
+  // ---------- Urutan pengguna: geser (drag) baris di Pengaturan → Pengguna (khusus Owner Utama) ----------
+  var dragUid = null;
+  function userOrderSave(order) {
+    var by = {}; S.users.forEach(function (u) { by[u.id] = u; });
+    var next = order.map(function (id) { return by[id]; }).filter(Boolean);
+    S.users.forEach(function (u) { if (next.indexOf(u) < 0) next.push(u); });
+    if (next.every(function (u, i) { return u === S.users[i]; })) return;
+    saveUsers(next, 'urutan pengguna diubah').then(function () { toast('Urutan pengguna disimpan'); });
+  }
+  function rowOrder(tb) { return Array.prototype.map.call(tb.querySelectorAll('tr.user-row'), function (r) { return r.getAttribute('data-uid'); }); }
+  // baris hanya bisa digeser lewat ikon ⋮⋮ (kolom password & peran tetap bisa diketik/diklik biasa)
+  document.addEventListener('mousedown', function (e) {
+    var h = e.target.closest && e.target.closest('tr.user-row .drag-h');
+    if (h && isMainOwner()) h.closest('tr').setAttribute('draggable', 'true');
+  });
+  document.addEventListener('mouseup', function () {
+    Array.prototype.forEach.call(document.querySelectorAll('tr.user-row[draggable]'), function (r) { if (!r.classList.contains('dragging')) r.removeAttribute('draggable'); });
+  });
+  document.addEventListener('dragstart', function (e) {
+    var tr = e.target.closest && e.target.closest('tr.user-row');
+    if (!tr || !isMainOwner()) return;
+    dragUid = tr.getAttribute('data-uid'); tr.classList.add('dragging');
+    try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragUid); } catch (x) { /* abaikan */ }
+  });
+  document.addEventListener('dragover', function (e) {
+    if (!dragUid) return;
+    var tr = e.target.closest && e.target.closest('tr.user-row'), src = document.querySelector('tr.user-row.dragging');
+    if (!tr || !src || tr === src || tr.parentNode !== src.parentNode) return;
+    e.preventDefault();
+    var r = tr.getBoundingClientRect();
+    tr.parentNode.insertBefore(src, e.clientY > r.top + r.height / 2 ? tr.nextSibling : tr);
+  });
+  document.addEventListener('drop', function (e) { if (dragUid) e.preventDefault(); });
+  document.addEventListener('dragend', function () {
+    var src = document.querySelector('tr.user-row.dragging');
+    dragUid = null;
+    if (!src) return;
+    src.classList.remove('dragging'); src.removeAttribute('draggable');
+    userOrderSave(rowOrder(src.parentNode));
+  });
+  // HP / layar sentuh: tahan ikon ⋮⋮ lalu geser
+  var touchDrag = null;
+  document.addEventListener('touchstart', function (e) {
+    var h = e.target.closest && e.target.closest('tr.user-row .drag-h');
+    if (!h || !isMainOwner()) return;
+    touchDrag = h.closest('tr'); touchDrag.classList.add('dragging');
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!touchDrag) return;
+    e.preventDefault();
+    var t = e.touches[0], el = document.elementFromPoint(t.clientX, t.clientY), tr = el && el.closest('tr.user-row');
+    if (!tr || tr === touchDrag || tr.parentNode !== touchDrag.parentNode) return;
+    var r = tr.getBoundingClientRect();
+    tr.parentNode.insertBefore(touchDrag, t.clientY > r.top + r.height / 2 ? tr.nextSibling : tr);
+  }, { passive: false });
+  document.addEventListener('touchend', function () {
+    if (!touchDrag) return;
+    var tb = touchDrag.parentNode; touchDrag.classList.remove('dragging'); touchDrag = null;
+    userOrderSave(rowOrder(tb));
   });
 
   document.addEventListener('change', function (e) {
