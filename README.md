@@ -228,6 +228,6 @@ Di bawah kolom **Call RO** selalu tampil saran: `pemakaian/bulan × (cover + lea
 
 - Role baru **Operator** (HSSE / pengemudi) — hanya menu Angkutan Berat: mengisi Checklist Inspection & melihat Riwayat Armada. Role **Angkutan** sekarang bernama **Mandor** (tugas sama: Reservasi & Riwayat Armada) + approve Checklist.
 - Sekali isi dari **Riwayat Armada** → F004 Pre-Journey Inspection Checklist, F001 Pre-Journey Assessment, F003 Daftar Periksa LTS, dan **F002 JMP bila wajib** (otomatis: faktor eskalasi Ya, atau perjalanan di luar wilayah kerja — Lampiran 3 bagian 4). Nilai risiko JMP dihitung otomatis (Tinggi > 27, Sedang 19–27, Rendah < 19).
-- Approval: F004 + F001 + F003 sekali approve oleh **Mandor** (Pemilik Pekerjaan) / Owner / Co-Owner — tanda tangan tertempel. **JMP** di-approve Owner / Co-Owner — tanda tangan Pengemudi & Fungsi Pengguna tetap kosong (manual), approve hanya menghapus DRAFT.
+- Approval: F004 + F001 + F003 sekali approve oleh **Mandor** (Pemilik Pekerjaan) / Owner / Co-Owner — tanda tangan tertempel. **JMP** di-approve Owner / Co-Owner — tanda tangan yang meng-approve otomatis tertempel sebagai Fungsi Pengguna (Pengemudi: tanda tangan di layar).
 - Tanda tangan pengemudi di layar (opsional). Pembuat & jam tercatat di setiap dokumen. PDF gabungan semua dokumen.
 - Data: `data/fleet/cek/YYYY-MM.js` (+ `-ttd.js` tanda tangan pengemudi), terenkripsi.
