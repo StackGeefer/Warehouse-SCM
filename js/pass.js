@@ -542,6 +542,6 @@
     function reset() { P.data = null; P.signs = null; P.filt = ST.pending; }
     return { render: render, submit: submit, previewDraft: previewDraft, signCard: signCard, fillSignCard: fillSignCard, load: load, pendingCount: pendingCount, reset: reset,
       // dipakai modul Penerimaan Barang
-      atomic: atomic, atomicMulti: atomicMulti, readJSON: readJSON, loadJsPDF: loadJsPDF, placeSign: placeSign, signs: function () { return P.signs; } };
+      atomic: atomic, atomicMulti: atomicMulti, readJSON: readJSON, readText: readText, loadJsPDF: loadJsPDF, placeSign: placeSign, signs: function () { return P.signs; } };
   };
 })(this);

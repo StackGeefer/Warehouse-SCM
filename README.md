@@ -217,3 +217,9 @@ Di bawah kolom **Call RO** selalu tampil saran: `pemakaian/bulan × (cover + lea
 ### Filter Cari Material
 - **Stock Rantau** = ada stok di Rantau **atau** pernah dipakai/keluar di Rantau (MB51) — gabungan dua filter lama. Filter bisa dikombinasikan (mis. Stock Rantau + Ada kontrak aktif).
 - Hasil pencarian: material Stock Rantau tampil paling atas; kata yang diketik langsung didahulukan daripada hasil sinonim.
+
+### Physical Check — Foto material (opsional)
+- Kolom **Foto** di setiap KIMAP: ambil foto langsung dari kamera HP atau pilih dari galeri (1 foto per KIMAP, bisa diganti/dihapus).
+- Foto **dikompres otomatis di HP** sebelum dikirim (sisi terpanjang 900 px, JPEG ±40–120 KB) dan disimpan terenkripsi, satu file per foto di `data/pcf/<id>/`.
+- **Terkunci** bila Qty Aktual kosong atau 0; terbuka lagi setelah diisi > 0.
+- Foto ikut live ke perangkat lain; foto terhapus bila Physical Check dihapus.
