@@ -239,10 +239,8 @@
       });
       var mySign = pass().signs && pass().signs() && pass().signs().users[S.user.id];
       v.innerHTML =
-        '<div class="card card-pad cek-intro"><div><b>Alur TKO B8-079:</b> Operator/HSSE mengisi dari <b>Riwayat Armada</b> → satu kali isi menghasilkan <b>F004</b> Pre-Journey Inspection, <b>F001</b> Pre-Journey Assessment, <b>F003</b> Daftar Periksa LTS (+ <b>F002 JMP</b> bila wajib) → ' +
-        '<b>Mandor</b> (Pemilik Pekerjaan) / Owner / Co-Owner approve sekaligus — tanda tangan tertempel otomatis. JMP di-approve <b>Owner / Co-Owner</b> — tanda tangan yang meng-approve otomatis tertempel sebagai <b>Fungsi Pengguna</b>.</div></div>' +
         (canApprove() && pass().signs && pass().signs() && !mySign ? '<div class="card card-pad remind-card">Anda belum mengatur <b>nama &amp; tanda tangan</b>. Atur di <a href="#/pengaturan">Pengaturan → Tanda tangan &amp; profil penyetuju</a> agar tertempel sebagai Pemilik Pekerjaan saat approve.</div>' : '') +
-        '<div class="card card-pad toolbar" style="margin:14px 0">' + tabs.map(function (t) {
+        '<div class="card card-pad toolbar" style="margin:0 0 14px">' + tabs.map(function (t) {
           return '<span class="chip-toggle' + (C.filt === t[0] ? ' on' : '') + '" data-ck="tab" data-v="' + esc(t[0]) + '">' + esc(t[0]) + ' <b>' + t[1] + '</b></span>';
         }).join('') +
         '<span class="spacer"></span><label class="small muted">Bulan <input class="input sm" type="month" id="ckMonth" value="' + esc(C.month || '') + '" title="Kosong = bulan ini & bulan lalu"></label>' +
