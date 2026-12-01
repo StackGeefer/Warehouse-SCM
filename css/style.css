@@ -1101,3 +1101,8 @@ span.pc-kb.on { display: inline-grid; place-items: center; border-radius: 7px; h
   .cek-submit .toolbar { width: 100%; }
   .cek-submit .btn { flex: 1; }
 }
+
+/* Pengaturan → Pengguna: geser untuk mengubah urutan (Owner Utama) */
+.drag-h { display: inline-block; cursor: grab; color: var(--muted); margin-right: 8px; letter-spacing: -2px; font-weight: 800; user-select: none; touch-action: none; padding: 2px 4px; }
+tr.user-row.dragging td { background: var(--brand-soft) !important; opacity: .85; }
+tr.user-row:hover .drag-h { color: var(--brand); }
