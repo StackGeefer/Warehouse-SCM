@@ -1,2 +1,2 @@
-/* Daftar bulan data Angkutan Berat (maks. 6 bulan) */
-window.MW_FLEET_INDEX = {"months":["2026-10","2026-11"],"exported":{"2026-10":{"at":"2026-11-01T04:21:22.137Z","by":"Angkutan"}},"updatedAt":"2026-11-30T14:25:07.453Z"};
+/* Daftar bulan data Angkutan Berat (maks. 12 bulan) */
+window.MW_FLEET_INDEX = {"months":["2026-10","2026-11","2026-12"],"exported":{"2026-10":{"at":"2026-11-01T04:21:22.137Z","by":"Angkutan"}},"updatedAt":"2026-12-01T12:36:18.974Z"};
