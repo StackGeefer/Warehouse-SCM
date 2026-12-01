@@ -42,13 +42,14 @@ window.MW_USERS = [
  },
  {
   "id": "389a331fc38e25e55e9b13fd8261730b1050980b890f8a243e4e3aac384110e5",
-  "name": "Receiving",
+  "name": "penerimaan",
   "role": "receiving",
   "salt": "0wYKrq3z3NrazuCzoRGbdQ==",
   "iv": "mh3/rhcZ/m76sgdM",
   "wk": "DC5G9EmRcrXBkflUjFsU20NdoONxPpjyUjKhXO5kJxJUYKXVjfNN9dLqC9VpdZ6w",
   "aiv": "pbjwNqhyZGktfjlf",
-  "ak": "E0dH8UaB9PmKmK+vk+8PCi6lAdK0u9Bicmai6DyDrRvGjxnDVj3vGZcgkmO6c0IM"
+  "ak": "E0dH8UaB9PmKmK+vk+8PCi6lAdK0u9Bicmai6DyDrRvGjxnDVj3vGZcgkmO6c0IM",
+  "lid": "9b3a13c69d2c4d590faf901adaeda9dbdc8df33176926f80aeca249bd497c8dd"
  },
  {
   "id": "fd01c6db1f7c04da45c3cb9c14371f5c477043dc4db0ac6ee40d1177e2ba70ee",
