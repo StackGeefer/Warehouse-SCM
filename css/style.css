@@ -1106,3 +1106,12 @@ span.pc-kb.on { display: inline-grid; place-items: center; border-radius: 7px; h
 .drag-h { display: inline-block; cursor: grab; color: var(--muted); margin-right: 8px; letter-spacing: -2px; font-weight: 800; user-select: none; touch-action: none; padding: 2px 4px; }
 tr.user-row.dragging td { background: var(--brand-soft) !important; opacity: .85; }
 tr.user-row:hover .drag-h { color: var(--brand); }
+
+/* Checklist Inspection: kepatuhan Unit Inspection harian & modal review HSSE */
+.cek-daily { margin-bottom: 10px; border-left: 4px solid var(--line); }
+.cek-daily.ok { border-left-color: var(--ok); background: var(--ok-soft); }
+.cek-daily.warn { border-left-color: var(--warn); background: var(--warn-soft); }
+.cek-trip.done { border-color: var(--ok); }
+.cek-card.cek-unit { border-left: 4px solid var(--bau); }
+.pw-modal.cek-rev-modal .card { width: min(640px, 94vw); max-width: 640px; }
+.cek-rev-modal #ckRevSign { width: 100%; aspect-ratio: 3 / 1; border: 1px dashed var(--line); border-radius: 12px; background: #fff; touch-action: none; display: block; }
