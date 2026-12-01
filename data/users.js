@@ -50,12 +50,13 @@ window.MW_USERS = [
  },
  {
   "id": "f0b23ff080cc6dd66b8d628563c79bc92e1189e6308e3583d1bcb822f0c2a9ae",
-  "name": "Angkutan",
+  "name": "Syaid.fadli",
   "role": "angkutan",
   "salt": "60lBlnduajVlThUSJtf/aQ==",
   "iv": "4NVsi8uWeFeodtvz",
   "wk": "Ch+z8NcfNb4S0R6+J4WiP+w7XbxOGXIxLNIJzz6XJvsQzzQiwfZHDF5WqSnfIW2t",
   "aiv": "wqMX7rVQffH0F4mg",
-  "ak": "XRudp7waYP+x8fCcYLz41eU+SEcBTv1qhOSOxcV2BMi+7IiwPQ7kNR5J6PYT2Ma8"
+  "ak": "XRudp7waYP+x8fCcYLz41eU+SEcBTv1qhOSOxcV2BMi+7IiwPQ7kNR5J6PYT2Ma8",
+  "lid": "5bebcd07d292282e86fe41fde7256b7d3748d31f0ae148a374fc45d095815746"
  }
 ];
