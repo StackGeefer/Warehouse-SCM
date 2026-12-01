@@ -11,16 +11,6 @@ window.MW_USERS = [
   "ak": "ZJdtS7pOC8w56dzAF68roerIzk8KsA0at+W0r2RDI90RV9wcpSzpQlcUIuLV6Sa0"
  },
  {
-  "id": "70960129af204a5878b66ae72f1fa1a62c62b9d1d2bff23104577da91b01ad76",
-  "name": "Warehouse",
-  "role": "viewer",
-  "salt": "H81SOppgnn3w+Z7w4pZ+7Q==",
-  "iv": "4e3a4Mh4iELyhRDt",
-  "wk": "On66f5ckwLPFjCObBX73+fm6Hym0P7lRVsTmHPr979AIixwYYwn//UQLn0NfaXO1",
-  "aiv": "9j7m9yh4rnHNZgS3",
-  "ak": "XwLzo4cDsSK1T6vuDmzvQxxpgc8kzpytIiufE7kIydD0ad0E8MFiHo7rVA3NkhCv"
- },
- {
   "id": "70d8af702770439c5e6afac27ec7b67754068acd2154314c8612c0999bc20eb0",
   "name": "Seto.agustian",
   "role": "coowner",
@@ -29,6 +19,16 @@ window.MW_USERS = [
   "wk": "pUJ/wyJX6Oa70Zmef4p8C+fFoHHaDJknyHw593QGnQsqINv1I84q2+NDsWgc3MiW",
   "aiv": "vpX+FxikYM7rO8f4",
   "ak": "GlSehhyjE1MBC6qGjv37txoU30L8RhwgbpW1HoiFSAgLgbZLN5pvChg+r+aw5VeJ"
+ },
+ {
+  "id": "70960129af204a5878b66ae72f1fa1a62c62b9d1d2bff23104577da91b01ad76",
+  "name": "Warehouse",
+  "role": "viewer",
+  "salt": "H81SOppgnn3w+Z7w4pZ+7Q==",
+  "iv": "4e3a4Mh4iELyhRDt",
+  "wk": "On66f5ckwLPFjCObBX73+fm6Hym0P7lRVsTmHPr979AIixwYYwn//UQLn0NfaXO1",
+  "aiv": "9j7m9yh4rnHNZgS3",
+  "ak": "XwLzo4cDsSK1T6vuDmzvQxxpgc8kzpytIiufE7kIydD0ad0E8MFiHo7rVA3NkhCv"
  },
  {
   "id": "f0b23ff080cc6dd66b8d628563c79bc92e1189e6308e3583d1bcb822f0c2a9ae",
