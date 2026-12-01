@@ -3,14 +3,14 @@
  *
  * - Hanya angkutan berat (Crane, Picker/TMC, Tronton, Trailer, Vacuum Truck), bukan KRP.
  * - Master armada/driver/helper: data/fleet/master.js (terenkripsi).
- * - Reservasi disimpan per bulan: data/fleet/YYYY-MM.js (terenkripsi), maks. 6 bulan terakhir;
+ * - Reservasi disimpan per bulan: data/fleet/YYYY-MM.js (terenkripsi), maks. 12 bulan (1 tahun) terakhir;
  *   bulan ke-7 masuk => bulan paling lama dihapus otomatis. data/fleet/index.js = daftar bulan (tidak rahasia).
  * - Tulis data selalu membaca versi terbaru langsung dari GitHub lalu menggabungkan (beberapa pengguna
  *   bisa submit bersamaan tanpa saling menimpa).
  */
 (function (root) {
   'use strict';
-  var KEEP_MONTHS = 6;
+  var KEEP_MONTHS = 12; // 1 tahun: bulan ke-13 masuk -> bulan paling lama dihapus otomatis
   var DIR = 'data/fleet/';
   // Tanpa approval: reservasi langsung Terjadwal (diisi oleh peran Angkutan)
   var STATUS = ['Terjadwal', 'Selesai', 'Dibatalkan'];
@@ -122,7 +122,7 @@
         }
         if (ch.master) files[DIR + 'master.js'] = masterFile(await Vault.encrypt(S.key, ch.master));
         if (ch.exported) idx.exported[ch.exported] = { at: new Date().toISOString(), by: me() };
-        // simpan maks. 6 bulan terakhir
+        // simpan maks. 12 bulan terakhir
         var all = Object.keys(months).sort().reverse(), keep = all.slice(0, KEEP_MONTHS), drop = all.slice(KEEP_MONTHS);
         drop.forEach(function (m) { delete idx.exported[m]; });
         idx.months = keep.slice().sort();
@@ -324,7 +324,7 @@
       var noDrv = ids.filter(function (id) { return !o.rig[id].driver || o.rig[id].driver === OTHER; });
       if (noDrv.length) { toast('Pilih/ketik driver untuk ' + noDrv.join(', '), true); return; }
       var m = monthOf(o.date), old = oldestAllowed();
-      if (old && m < old) { toast('Tanggal di luar masa simpan 6 bulan (' + monthName(old) + ' paling lama)', true); return; }
+      if (old && m < old) { toast('Tanggal di luar masa simpan ' + KEEP_MONTHS + ' bulan (' + monthName(old) + ' paling lama)', true); return; }
       var busy = busyUnits(o.date), clash = ids.filter(function (id) { return busy[id]; });
       if (clash.length && !confirm('Sudah ada reservasi di tanggal ini untuk ' + clash.join(', ') + '. Tetap simpan?')) return;
       var grp = 'G' + Date.now().toString(36), at = new Date().toISOString(), recs = [];
@@ -358,7 +358,7 @@
       if (o.program && isRig(o.program)) return submitRig(f, o);
       if (!o.date || !o.unit || !o.driver || !o.fungsi || !o.user || !o.barang || !o.lokasi || !o.tujuan) { toast('Lengkapi semua kolom wajib' + (f.driver.value === OTHER && !o.driver ? ' (ketik nama driver)' : ''), true); return; }
       var m = monthOf(o.date), old = oldestAllowed();
-      if (old && m < old) { toast('Tanggal di luar masa simpan 6 bulan (' + monthName(old) + ' paling lama)', true); return; }
+      if (old && m < old) { toast('Tanggal di luar masa simpan ' + KEEP_MONTHS + ' bulan (' + monthName(old) + ' paling lama)', true); return; }
       var busy = busyUnits(o.date);
       if (busy[o.unit] && !confirm('Unit ' + o.unit + ' sudah direservasi di tanggal ini (' + busy[o.unit] + '). Tetap submit?')) return;
       var u = unitById(o.unit);
@@ -557,7 +557,7 @@
       var id = f.getAttribute('data-id'), r = findRec(id), o = formData(f);
       if (!r || !tonOk(o)) return;
       var from = F.sel, to = monthOf(o.date), old = oldestAllowed();
-      if (old && to < old) { toast('Tanggal di luar masa simpan 6 bulan', true); return; }
+      if (old && to < old) { toast('Tanggal di luar masa simpan ' + KEEP_MONTHS + ' bulan', true); return; }
       var u = unitById(o.unit);
       var patch = Object.assign({}, o, { nopol: u ? u.nopol : r.nopol, updatedBy: me(), updatedAt: new Date().toISOString() });
       var ms = {};

@@ -191,7 +191,7 @@ Menu **Reservasi Armada** dan **Riwayat Armada** — khusus angkutan berat (Cran
 
 - **Reservasi Armada**: tanggal pemakaian, jenis & unit armada, driver, helper (keduanya ada pilihan **Other — ketik sendiri**), fungsi (WO, WS, PE, RAM, HSSE, SCM, Finance, LR), nama user, estimasi tonase, **radius angkut / boom (m)**, barang, lokasi muat, tujuan → **Simpan Reservasi**. Unit yang sudah dipakai di tanggal yang sama ditandai.
 - **Riwayat Armada**: filter per bulan/armada/status (Terjadwal, Selesai, Dibatalkan), tandai Selesai, edit, utilisasi per unit, dan **Export Excel** per bulan (sheet Reservasi + Utilisasi).
-- Data disimpan terenkripsi per bulan (`data/fleet/YYYY-MM.js`), **maks. 6 bulan**: data bulan ke-7 masuk → bulan paling lama terhapus otomatis. Export tiap bulan sebagai arsip (website mengingatkan bulan yang belum di-export).
+- Data disimpan terenkripsi per bulan (`data/fleet/YYYY-MM.js`), **maks. 12 bulan (1 tahun)**: data bulan ke-13 masuk → bulan paling lama terhapus otomatis. Export tiap bulan sebagai arsip (website mengingatkan bulan yang belum di-export).
 - Master armada/driver/helper (`data/fleet/master.js`, terenkripsi; tanpa KTP/SIM/no. HP) diubah di **Pengaturan → Master Angkutan Berat**.
 
 | Peran | Akses |
