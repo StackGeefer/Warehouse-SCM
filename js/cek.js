@@ -78,6 +78,10 @@
     { k: 'l', t: 'Persyaratan Pengawalan Keamanan', o: [['Tidak perlu pendampingan', 0], ['Pengawalan polisi di dalam kendaraan Perusahaan dengan 1 atau 2 petugas', 2], ['Patroli berawak tunggal', 10], ['Patroli berawak ganda', 20]] }
   ];
   var SPEED = [['tol', 'Jalan tol'], ['antar', 'Jalan antar kota'], ['dalam', 'Jalan dalam kota'], ['mukim', 'Jalan pemukiman'], ['kantor', 'Area perkantoran'], ['field', 'Area fasilitas/field']];
+  // Batas kecepatan maksimum (km/jam): TKO B8-079 mengacu peraturan perundangan (PP 79/2013 ps. 23):
+  // tol 100, antar kota 80, perkotaan 50, permukiman 30; area perkantoran & fasilitas/field: batas aman lokasi kerja
+  var SPEED_DEF = { tol: '100', antar: '80', dalam: '50', mukim: '30', kantor: '30', field: '20' };
+  function nowHM() { var d = new Date(); return (d.getHours() < 10 ? '0' : '') + d.getHours() + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes(); }
   function riskCat(total) { return total > 27 ? 'Tinggi' : total >= 19 ? 'Sedang' : 'Rendah'; }
 
   // ---------- F003 Daftar Periksa LTS (Lampiran 5) ----------
@@ -225,11 +229,11 @@
           unit: t.unit || '', nopol: t.nopol || '', jenis: t.jenis || '', kategori: 'Berat', driver: t.driver || '', kontrak: '',
           divisi: t.fungsi || '', dept: t.user || '', asal: t.lokasi || '', tujuan: t.tujuan || '',
           muatan: [t.barang, t.tonase != null && t.tonase !== '' ? t.tonase + ' ton' : ''].filter(Boolean).join(' · '),
-          penumpang: String(helpers), tglBerangkat: t.date || today(), jamBerangkat: '', tglTiba: t.date || today(), jamTiba: '',
+          penumpang: String(helpers), tglBerangkat: t.date || today(), jamBerangkat: nowHM(), tglTiba: t.date || today(), jamTiba: '',
           cuaca: 'Cerah', surat: 'Lengkap', jenisPerjalanan: 'Rutin', wilayah: 'Dalam', rute: ''
         },
         pja: { seg: [{ r: '', b: '', a: '', k: '', d: '' }], esc: {}, escLain: '' },
-        jmp: { km: '', s: {}, ddt: '', eval: '', mit: { jarakAman: '', speed: {}, cadangan: 'Tidak Perlu', lain: '' } },
+        jmp: { km: '', s: {}, ddt: '', eval: '', mit: { jarakAman: '', speed: Object.assign({}, SPEED_DEF), cadangan: 'Tidak Perlu', lain: '' } },
         lts: { c: {}, cat: '', lokasi: [t.barang, t.tujuan].filter(Boolean).join(' — ') },
         sign: null
       };
@@ -262,12 +266,13 @@
       var all = allLoaded(), trips = all.filter(function (r) { return !isUnit(r); }), units = all.filter(isUnit);
       if (!C.filt) C.filt = defaultTab();
       var cnt = { jmp: 0 };
-      trips.forEach(function (r) { cnt[r.status] = (cnt[r.status] || 0) + 1; if (r.jmpNeed && r.jmpStatus === ST.pending) cnt.jmp++; });
-      var tabs = [[ST.review, cnt[ST.review] || 0], [ST.pending, cnt[ST.pending] || 0], ['JMP menunggu', cnt.jmp], [ST.ok, cnt[ST.ok] || 0], [ST.no, cnt[ST.no] || 0], [TAB_UNIT, units.length], ['Semua', trips.length]];
+      // "JMP menunggu" hanya untuk data lama (checklist sudah disetujui tapi JMP belum) — JMP baru ikut approval checklist
+      trips.forEach(function (r) { cnt[r.status] = (cnt[r.status] || 0) + 1; if (r.jmpNeed && r.jmpStatus === ST.pending && r.status === ST.ok) cnt.jmp++; });
+      var tabs = [[ST.review, cnt[ST.review] || 0], [ST.pending, cnt[ST.pending] || 0]].concat(cnt.jmp ? [['JMP menunggu', cnt.jmp]] : []).concat([[ST.ok, cnt[ST.ok] || 0], [ST.no, cnt[ST.no] || 0], [TAB_UNIT, units.length], ['Semua', trips.length]]);
       var uTab = C.filt === TAB_UNIT;
       var list = uTab ? units.slice().sort(function (a, b) { return b.date.localeCompare(a.date) || (b.createdAt || '').localeCompare(a.createdAt || ''); }) : trips.filter(function (r) {
         if (C.filt === 'Semua') return true;
-        if (C.filt === 'JMP menunggu') return r.jmpNeed && r.jmpStatus === ST.pending;
+        if (C.filt === 'JMP menunggu') return r.jmpNeed && r.jmpStatus === ST.pending && r.status === ST.ok;
         return r.status === C.filt;
       });
       v.innerHTML =
@@ -302,14 +307,14 @@
         if (r.createdById === S.user.id || ctx.isOwner()) acts.push('<a class="btn sm" href="#/angber-cek/edit-' + esc(r.id) + '">Edit</a>', '<button class="btn sm danger" data-ck="delete" data-id="' + esc(r.id) + '">Hapus</button>');
       } else {
       if (r.status === ST.review && canReview()) acts.unshift('<button class="btn sm primary" data-ck="review" data-id="' + esc(r.id) + '">Review &amp; tanda tangan</button><button class="btn sm" data-ck="reject" data-id="' + esc(r.id) + '">Tolak</button>');
-      if (r.status === ST.pending && canApprove()) acts.unshift('<button class="btn sm primary" data-ck="approve" data-id="' + esc(r.id) + '">Approve ' + (unit ? 'Unit Inspection' : 'F001 · F003') + '</button><button class="btn sm" data-ck="reject" data-id="' + esc(r.id) + '">Tolak</button>');
-      if (r.jmpNeed && r.jmpStatus === ST.pending && canJmp()) acts.unshift('<button class="btn sm primary" data-ck="approve-jmp" data-id="' + esc(r.id) + '">Approve JMP</button>');
+      if (r.status === ST.pending && canApprove()) acts.unshift('<button class="btn sm primary" data-ck="approve" data-id="' + esc(r.id) + '">Approve ' + (r.jmpNeed ? 'F001 · JMP · F003' : 'F001 · F003') + '</button><button class="btn sm" data-ck="reject" data-id="' + esc(r.id) + '">Tolak</button>');
+      if (r.jmpNeed && r.jmpStatus === ST.pending && r.status === ST.ok && canJmp()) acts.unshift('<button class="btn sm primary" data-ck="approve-jmp" data-id="' + esc(r.id) + '">Approve JMP</button>');
       if (r.status !== ST.ok && (r.createdById === S.user.id || canReview() || canApprove()) && canCreate()) acts.push('<a class="btn sm" href="#/angber-cek/edit-' + esc(r.id) + '">Edit</a>');
       if ((r.status !== ST.ok && r.createdById === S.user.id) || canJmp()) acts.push('<button class="btn sm danger" data-ck="delete" data-id="' + esc(r.id) + '" title="Hapus">Hapus</button>');
       }
       var ui = !unit ? unitInsp(r.h.unit, r.date) : null;
       return '<div class="card cek-card' + (unit ? ' cek-unit' : '') + '"><div class="cek-top"><div><span class="badge ' + (unit ? 'bau' : 'ro') + '">' + (unit ? 'Unit Inspection' : 'Checklist Perjalanan') + '</span> <b class="mono">' + esc(r.no) + '</b> ' + badge(r.status) +
-        (unit ? '' : r.jmpNeed ? ' <span class="badge ' + (r.jmpStatus === ST.ok ? 'ok' : 'warn') + '">JMP ' + (r.jmpStatus === ST.ok ? 'disetujui' : 'menunggu Owner') + '</span>' : ' <span class="badge">JMP tidak wajib</span>') +
+        (unit ? '' : r.jmpNeed ? ' <span class="badge ' + (r.jmpStatus === ST.ok ? 'ok' : 'warn') + '">JMP ' + (r.jmpStatus === ST.ok ? 'disetujui' : 'wajib') + '</span>' : ' <span class="badge">JMP tidak wajib</span>') +
         '<div class="cek-veh"><b>' + esc(r.h.unit) + '</b> ' + esc(r.h.nopol || '') + ' <span class="muted">' + esc(r.h.jenis || '') + '</span></div>' +
         '<div class="small">' + esc(dmy(r.date)) + (unit ? '' : ' · ' + esc(r.h.asal || '-') + ' → ' + esc(r.h.tujuan || '-')) + ' · ' + (unit ? 'Operator/Pengemudi' : 'Pengemudi') + ' <b>' + esc(r.h.driver || '-') + '</b></div></div>' +
         '<div class="cek-docs">' +
@@ -414,6 +419,9 @@
         '<div class="small muted">' + (f.trip ? 'Dari Riwayat Armada ' + esc(f.trip.no || '') + ' · ' + esc(f.trip.program || '') + ' · ' + esc(dmy(f.date)) : esc(dmy(f.date))) + ' · diisi oleh <b>' + esc(f.createdBy || me()) + '</b></div></div>' +
         (f.id ? '' : '<button class="btn sm" data-ck="discard">Ganti ' + (unit ? 'unit' : 'armada') + '</button>') + '</div></div>';
       if (unit) return drawUnitForm(f, head);
+      if (!h.jamBerangkat) h.jamBerangkat = nowHM();                    // jam berangkat otomatis = saat dibuat (bisa diganti)
+      f.jmp.mit = f.jmp.mit || { speed: {} };
+      if (!f.jmp.mit.speed || !Object.keys(f.jmp.mit.speed).length) f.jmp.mit.speed = Object.assign({}, SPEED_DEF);
       var need = jmpNeed(f), sug = jmpSuggest(f);
       f.jmpNeed = need.length > 0;
       var jt = jmpTotal(f.jmp), legacy = hasPji(f), ui = legacy ? null : unitInsp(h.unit, f.date);
@@ -457,7 +465,7 @@
       // D. F002 JMP
       var D = '';
       if (need.length) {
-        D = '<div class="card card-pad cek-sec"><h4 class="section-title">D. F002 — Journey Management Plan (JMP) <span class="small muted">(Lampiran 4 · approval Owner / Co-Owner)</span></h4>' +
+        D = '<div class="card card-pad cek-sec"><h4 class="section-title">D. F002 — Journey Management Plan (JMP) <span class="small muted">(Lampiran 4 · ikut Review HSSE &amp; approval Checklist)</span></h4>' +
           '<div class="cek-grid">' + fld('Perkiraan jarak (KM)', inp('jmp.km', f.jmp.km, 'mis. 45', 'number')) +
           fld('Tgl. terakhir Defensive Driving Training', inp('jmp.ddt', f.jmp.ddt, '', 'date')) + fld('Tgl. terakhir Evaluasi Perilaku Mengemudi', inp('jmp.eval', f.jmp.eval, '', 'date')) + '</div>' +
           '<div class="cek-jmp">' + JMP.map(function (x) {
@@ -474,7 +482,7 @@
           fld('2. Jarak aman berdasarkan kepadatan jalan', sel('jmp.mit.jarakAman', f.jmp.mit.jarakAman, [['', '— pilih —'], 'Lancar', 'Tidak Lancar/macet'])) +
           fld('4. Pengemudi cadangan', sel('jmp.mit.cadangan', f.jmp.mit.cadangan, ['Tidak Perlu', 'Perlu'])) +
           fld('5. Langkah mitigasi lainnya (bila ada)', inp('jmp.mit.lain', f.jmp.mit.lain), 'wide') + '</div>' +
-          '<div class="small muted" style="margin:8px 0 4px">3. Batas kecepatan sesuai kelas jalan yang dilewati (km/jam — isi yang dilewati saja)</div><div class="cek-speed">' +
+          '<div class="small muted" style="margin:8px 0 4px">3. Batas kecepatan maksimum sesuai kelas jalan (km/jam) — otomatis sesuai peraturan acuan TKO (PP 79/2013), bisa diubah</div><div class="cek-speed">' +
           SPEED.map(function (sp) { return fld(sp[1], inp('jmp.speed.' + sp[0], f.jmp.mit.speed[sp[0]], 'km/jam', 'number')); }).join('') + '</div></div>';
       }
       // E. F003
@@ -496,7 +504,7 @@
       saveDraft();
     }
     function footHtml(f, jmp) {
-      return '<div class="card card-pad cek-submit"><div class="small muted">Setelah diajukan: <b>Review HSSE</b> (tanda tangan reviewer) → approval <b>Mandor / Owner / Co-Owner</b>' + (jmp ? ', dan <b>JMP</b> ke Owner / Co-Owner' : '') + '. Draft tersimpan otomatis di perangkat ini.</div>' +
+      return '<div class="card card-pad cek-submit"><div class="small muted">Setelah diajukan: <b>Review HSSE</b> (tanda tangan reviewer) → approval <b>Mandor / Owner / Co-Owner</b>' + (jmp ? ' — <b>JMP</b> ikut di-review &amp; di-approve sekaligus' : '') + '. Draft tersimpan otomatis di perangkat ini.</div>' +
         '<div class="toolbar"><button class="btn" data-ck="preview">Preview PDF</button><button class="btn primary" data-ck="submit">' + (f.id ? 'Simpan &amp; ajukan ulang' : isUnit(f) ? 'Ajukan Unit Inspection' : 'Ajukan Checklist') + '</button></div></div>';
     }
     function pjiHtml(f, prefix) {
@@ -633,7 +641,7 @@
         function (T) { if (sign) T[id] = sign; else delete T[id]; });
         if (!f.id) clearDraft(unit ? 'unit' : 'trip');
         C.form = null; C.filt = unit ? TAB_UNIT : ST.review; C.month = null;
-        toast(unit ? 'Unit Inspection ' + (no || '') + ' tersubmit' : 'Checklist ' + (no || '') + ' diajukan — menunggu Review HSSE' + (need.length ? ' (JMP: approval Owner)' : ''));
+        toast(unit ? 'Unit Inspection ' + (no || '') + ' tersubmit' : 'Checklist ' + (no || '') + (need.length ? ' + JMP' : '') + ' diajukan — menunggu Review HSSE');
         location.hash = '#/angber-cek';
       } catch (e) { toast('Gagal menyimpan: ' + e.message, true); }
       finally { loading(false); }
@@ -687,16 +695,21 @@
       if (!pj) { toast('Tanda tangan Owner / Co-Owner belum diatur (Pengaturan → Tanda tangan & profil penyetuju)', true); return; }
       var ps = hasPji(r) ? pjiSummary(r.pji) : null, day = +r.date.slice(8, 10);
       if (!confirm('Approve ' + r.no + ' — ' + r.h.unit + ' (' + dmy(r.date) + ')?\n\n' + (ps ? 'F004: ' + ps.y + ' baik' + (ps.t ? ', ' + ps.t + ' TIDAK' : '') + '\n' : '') +
-        (isUnit(r) ? '' : 'F001: JMP ' + (r.jmpNeed ? 'wajib' : 'tidak wajib') + '\nF003: semua tindakan pengendalian dicentang\n') +
+        (isUnit(r) ? '' : 'F001: JMP ' + (r.jmpNeed ? 'wajib — JMP ikut disetujui sekaligus' : 'tidak wajib') + '\nF003: semua tindakan pengendalian dicentang\n') +
         (r.reviewedBy ? 'Review HSSE: ' + r.reviewedBy + '\n' : '') +
         '\nTanda tangan yang tertempel: ' + (pj.sg.full || pj.sg.name) + ' (tanggal ' + day + ' — ' + (day % 2 ? 'ganjil → Owner' : 'genap → Co-Owner') + ').')) return;
       loading('Approve…');
       try {
         var at = new Date().toISOString();
         await save(monthOf(r.date), function (list) {
-          return list.map(function (x) { return x.id === id && x.status === ST.pending ? Object.assign({}, x, { status: ST.ok, approvedBy: me(), approvedById: S.user.id, approvedAt: at, signerId: pj.id, signerName: pj.sg.full || pj.sg.name }) : x; });
+          return list.map(function (x) {
+            if (x.id !== id || x.status !== ST.pending) return x;
+            var nx = Object.assign({}, x, { status: ST.ok, approvedBy: me(), approvedById: S.user.id, approvedAt: at, signerId: pj.id, signerName: pj.sg.full || pj.sg.name });
+            if (x.jmpNeed) Object.assign(nx, { jmpStatus: ST.ok, jmpBy: me(), jmpById: S.user.id, jmpAt: at, jmpSignerId: pj.id });
+            return nx;
+          });
         }, 'Checklist Inspection: approve ' + r.no + ' (' + me() + ')');
-        toast(r.no + ' disetujui — TTD ' + (pj.sg.full || pj.sg.name) + ' tertempel');
+        toast(r.no + (r.jmpNeed ? ' + JMP' : '') + ' disetujui — TTD ' + (pj.sg.full || pj.sg.name) + ' tertempel');
         renderList();
       } catch (e) { toast('Gagal: ' + e.message, true); }
       finally { loading(false); }
@@ -914,7 +927,7 @@
 
       // ---- F002 JMP ----
       if (r.jmpNeed) {
-        var draftJ = r.jmpStatus === ST.ok ? '' : 'DRAFT - MENUNGGU APPROVAL OWNER';
+        var draftJ = r.jmpStatus === ST.ok ? '' : draftMain || 'DRAFT - MENUNGGU APPROVAL';
         K.sz = 7.6; K.pd = 2.4;
         var d2 = { lamp: 'Lampiran 4', f: 'F002', title: 'FORMULIR EVALUASI RENCANA PENGELOLAAN PERJALANAN', sub: '(JOURNEY MANAGEMENT PLAN)', draft: draftJ };
         begin(d2);
@@ -941,9 +954,9 @@
         var catCol = jt.cat === 'Tinggi' ? [192, 0, 0] : jt.cat === 'Sedang' ? [255, 217, 102] : [112, 173, 71];
         row([{ w: rw[0] + rw[1], t: 'Jumlah Nilai Risiko — Kategori Evaluasi: ' + jt.cat.toUpperCase() + ' (Tinggi > 27 · Sedang 19–27 · Rendah < 19)', b: 1 }, { w: rw[2], t: String(jt.total), al: 'center', b: 1, fill: catCol, color: jt.cat === 'Tinggi' ? [255, 255, 255] : [0, 0, 0] }]);
         secTitle('Langkah Mitigasi');
-        var ps2 = pjiSummary(r.pji), mw = [24, CW * 0.48, CW - 24 - CW * 0.48];
+        var uiR = hasPji(r) ? r : unitInsp(h.unit, r.date), ps2 = uiR ? pjiSummary(uiR.pji) : null, mw = [24, CW * 0.48, CW - 24 - CW * 0.48];
         var spd = SPEED.filter(function (sp) { return (r.jmp.mit.speed || {})[sp[0]]; }).map(function (sp) { return sp[1] + ': ' + r.jmp.mit.speed[sp[0]] + ' km/jam'; }).join('; ');
-        [['1', 'Inspeksi Kondisi Kendaraan', ps2.t ? 'Tidak Layak (' + ps2.t + ' butir F004 Tidak)' : 'Layak'], ['2', 'Pengukuran jarak aman kendaraan berdasarkan kepadatan jalan', r.jmp.mit.jarakAman || ''], ['3', 'Pengukuran kontrol batasan kecepatan sesuai estimasi kelas jalan yang akan dilewati', spd || '-'], ['4', 'Pengemudi cadangan', r.jmp.mit.cadangan || 'Tidak Perlu'], ['5', 'Langkah mitigasi lainnya (bila ada)', r.jmp.mit.lain || '-']].forEach(function (x) {
+        [['1', 'Inspeksi Kondisi Kendaraan', !ps2 ? 'Belum ada Unit Inspection (F004) unit ini pada ' + dmyS(r.date) : (ps2.t ? 'Tidak Layak (' + ps2.t + ' butir F004 Tidak)' : 'Layak') + (uiR && uiR !== r ? ' — ' + uiR.no : '')], ['2', 'Pengukuran jarak aman kendaraan berdasarkan kepadatan jalan', r.jmp.mit.jarakAman || ''], ['3', 'Pengukuran kontrol batasan kecepatan sesuai estimasi kelas jalan yang akan dilewati', spd || '-'], ['4', 'Pengemudi cadangan', r.jmp.mit.cadangan || 'Tidak Perlu'], ['5', 'Langkah mitigasi lainnya (bila ada)', r.jmp.mit.lain || '-']].forEach(function (x) {
           row([{ w: mw[0], t: x[0], al: 'center' }, { w: mw[1], t: x[1] }, { w: mw[2], t: x[2] }]);
         });
         K.y += 8;
@@ -956,7 +969,7 @@
         });
         K.y += 12;
         // Fungsi Pengguna = Owner / Co-Owner yang meng-approve JMP (tanda tangan otomatis)
-        var fp = r.jmpStatus === ST.ok && r.jmpById ? signs[r.jmpById] : null;
+        var fp = r.jmpStatus === ST.ok ? signs[r.jmpSignerId || r.jmpById] || null : null;
         signBoxes([{ label: 'Pengemudi', name: h.driver, img: sign, date: crDate }, { label: 'Reviewer (HSSE)', name: revFull, img: revSign, date: revDate },
           { label: 'Fungsi Pengguna', name: fp ? (fp.full || fp.name) : (r.jmpStatus === ST.ok ? r.jmpBy : ''), img: fp && fp.img, date: r.jmpStatus === ST.ok ? fmtTime(r.jmpAt) : '' }], CW);
       }
@@ -1155,7 +1168,7 @@
 
     function pendingCount() {
       var n = 0;
-      Object.keys(C.months).forEach(function (m) { (C.months[m] || []).forEach(function (r) { if ((r.status === ST.review && canReview()) || (r.status === ST.pending && canApprove()) || (r.jmpNeed && r.jmpStatus === ST.pending && canJmp())) n++; }); });
+      Object.keys(C.months).forEach(function (m) { (C.months[m] || []).forEach(function (r) { if ((r.status === ST.review && canReview()) || (r.status === ST.pending && canApprove()) || (r.jmpNeed && r.jmpStatus === ST.pending && r.status === ST.ok && canJmp())) n++; }); });
       return n;
     }
     return { render: render, pendingCount: pendingCount, reset: function () { C.months = {}; C.ttd = {}; C.form = null; C.filt = null; C.kind = ''; C.month = null; } };
