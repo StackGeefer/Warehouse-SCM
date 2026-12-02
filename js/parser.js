@@ -140,30 +140,42 @@
   }
 
   // Tebak tanggal data dari nama file, contoh "10.14_ZMB52" -> 14 Okt, "ME3N_100_10122026" -> 12 Okt 2026
+  function localDay(t) { if (!t) return null; var d = new Date(t); return isNaN(d) ? null : d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  // Tebak tanggal data dari nama file. Nama bisa ditulis bulan.tanggal (11.30) ATAU tanggal.bulan (02.12):
+  // semua kemungkinan yang valid (tidak di masa depan) dikumpulkan, lalu dipilih yang paling dekat dengan
+  // tanggal file disimpan (lastModified); tanpa itu, yang paling baru.
+  // Contoh "02.12_ZMB52" (disimpan 2 Des) -> 2 Des, "11.30_ZMB52" -> 30 Nov, "ME3N_100_10122026" -> 12 Okt / 10 Des.
   function guessDate(name, fallback) {
-    var today = new Date();
-    var y = today.getFullYear();
-    var todayStr = today.toISOString().slice(0, 10);
+    var now = new Date();
+    var y = now.getFullYear();
+    var todayStr = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()); // tanggal lokal (WIB), bukan UTC
     function valid(yy, mm, dd) {
       if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
       var s = yy + '-' + pad(mm) + '-' + pad(dd);
       return s <= todayStr ? s : null;
     }
+    function days(s) { return Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 86400000; }
+    function pick(list) {
+      list = list.filter(Boolean);
+      if (!list.length) return null;
+      if (fallback) { var f = days(fallback); return list.sort(function (a, b) { return Math.abs(days(a) - f) - Math.abs(days(b) - f) || (a < b ? 1 : -1); })[0]; }
+      return list.sort().pop();
+    }
     var base = String(name || '').replace(/\.[a-z]+$/i, '');
     var m = base.match(/(?:^|[^\d])(\d{2})(\d{2})(\d{4})(?!\d)/);
     if (m) {
-      var a = valid(+m[3], +m[1], +m[2]) || valid(+m[3], +m[2], +m[1]);
+      var a = pick([valid(+m[3], +m[1], +m[2]), valid(+m[3], +m[2], +m[1])]);
       if (a) return a;
     }
     // 6 digit MMDDYY / DDMMYY, mis. "Aggregated_ME3N_100_110826" -> 8 Nov 2026
     m = base.match(/(?:^|[^\d])(\d{2})(\d{2})(\d{2})(?!\d)/);
     if (m) {
-      var c6 = valid(2000 + +m[3], +m[1], +m[2]) || valid(2000 + +m[3], +m[2], +m[1]);
+      var c6 = pick([valid(2000 + +m[3], +m[1], +m[2]), valid(2000 + +m[3], +m[2], +m[1])]);
       if (c6) return c6;
     }
     m = base.match(/(?:^|[^\d])(\d{1,2})[.\-](\d{1,2})(?![\d.])/);
     if (m) {
-      var b = valid(y, +m[1], +m[2]) || valid(y, +m[2], +m[1]) || valid(y - 1, +m[1], +m[2]);
+      var b = pick([valid(y, +m[1], +m[2]), valid(y, +m[2], +m[1]), valid(y - 1, +m[1], +m[2]), valid(y - 1, +m[2], +m[1])]);
       if (b) return b;
     }
     return fallback || todayStr;
@@ -295,7 +307,7 @@
 
   function parseFile(XLSX, buf, name, lastModified) {
     var data = new Uint8Array(buf);
-    var fb0 = lastModified ? new Date(lastModified).toISOString().slice(0, 10) : null;
+    var fb0 = localDay(lastModified);
     var tr = textRows(data);
     if (tr) {
       for (var t = 0; t < Math.min(tr.length, 15); t++) {
@@ -320,7 +332,7 @@
       throw new Error('Format tidak dikenali. Pastikan file berisi export SAP MB52/ZMB52, ME3N, MB51, atau Padanan KIMAP (kolom Old KIMAP & New KIMAP) dengan baris judul kolom asli.');
     }
     var wb = XLSX.read(data, { type: 'array', sheets: found.map(function (f) { return f.sheet; }), dense: true });
-    var fb = lastModified ? new Date(lastModified).toISOString().slice(0, 10) : null;
+    var fb = localDay(lastModified);
     var parts = found.map(function (f) {
       var rows = sheetRows(XLSX, wb.Sheets[f.sheet]);
       var res = extract(f, rows);
