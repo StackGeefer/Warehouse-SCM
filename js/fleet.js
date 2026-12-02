@@ -3,14 +3,16 @@
  *
  * - Hanya angkutan berat (Crane, Picker/TMC, Tronton, Trailer, Vacuum Truck), bukan KRP.
  * - Master armada/driver/helper: data/fleet/master.js (terenkripsi).
- * - Reservasi disimpan per bulan: data/fleet/YYYY-MM.js (terenkripsi), maks. 12 bulan (1 tahun) terakhir;
+ * - Reservasi disimpan per bulan: data/fleet/YYYY-MM.js (terenkripsi), maks. 24 bulan (2 tahun) terakhir;
  *   bulan ke-7 masuk => bulan paling lama dihapus otomatis. data/fleet/index.js = daftar bulan (tidak rahasia).
  * - Tulis data selalu membaca versi terbaru langsung dari GitHub lalu menggabungkan (beberapa pengguna
  *   bisa submit bersamaan tanpa saling menimpa).
  */
 (function (root) {
   'use strict';
-  var KEEP_MONTHS = 12; // 1 tahun: bulan ke-13 masuk -> bulan paling lama dihapus otomatis
+  var KEEP_MONTHS = 24; // 2 tahun: bulan ke-25 masuk -> bulan paling lama dihapus otomatis
+  // Pengingat download arsip tahunan aktif mulai 1 Januari 2028 (setiap 1 Januari: tahun sebelumnya)
+  var REMIND_FROM = '2028-01-01';
   var DIR = 'data/fleet/';
   // Tanpa approval: reservasi langsung Terjadwal (diisi oleh peran Angkutan)
   var STATUS = ['Terjadwal', 'Selesai', 'Dibatalkan'];
@@ -122,7 +124,8 @@
         }
         if (ch.master) files[DIR + 'master.js'] = masterFile(await Vault.encrypt(S.key, ch.master));
         if (ch.exported) idx.exported[ch.exported] = { at: new Date().toISOString(), by: me() };
-        // simpan maks. 12 bulan terakhir
+        if (ch.exportedYear) { idx.exportedYears = idx.exportedYears || {}; idx.exportedYears[ch.exportedYear] = { at: new Date().toISOString(), by: me() }; }
+        // simpan maks. 24 bulan terakhir
         var all = Object.keys(months).sort().reverse(), keep = all.slice(0, KEEP_MONTHS), drop = all.slice(KEEP_MONTHS);
         drop.forEach(function (m) { delete idx.exported[m]; });
         idx.months = keep.slice().sort();
@@ -419,7 +422,8 @@
         optSel('fDate', 'Semua tanggal', uniq(all.map(function (r) { return r.date; })).sort().map(function (d) { return [d, fmtDate(d)]; }), F.filt.date) +
         '<input class="input" id="fQ" style="flex:1;min-width:180px" placeholder="Cari unit, driver, user, barang, tujuan…" value="' + esc(F.filt.q) + '">' +
         '<button class="btn" data-fa="refresh">Muat ulang</button>' +
-        '<button class="btn primary" data-fa="export">Export Excel ' + esc(monthName(F.sel)) + '</button></div>' +
+        '<button class="btn primary" data-fa="export">Export Excel ' + esc(monthName(F.sel)) + '</button>' +
+        '<button class="btn" data-fa="export-year" data-y="' + F.sel.slice(0, 4) + '" title="Semua bulan tahun ' + F.sel.slice(0, 4) + ' dalam satu file Excel — untuk arsip">Download Excel 1 tahun (' + F.sel.slice(0, 4) + ')</button></div>' +
         '<div class="kpis" style="margin-bottom:14px">' +
         kpi('Total reservasi', all.length, monthName(F.sel), '') + kpi('Belum selesai', sched, 'status Terjadwal', 'Terjadwal') +
         kpi('Selesai', all.filter(function (r) { return r.status === 'Selesai'; }).length, '', 'Selesai') +
@@ -512,14 +516,16 @@
           return '<div class="fleet-util-row"><span><b>' + esc(u.id) + '</b> <span class="small muted">' + esc(u.type) + '</span></span><div class="progress"><i style="width:' + pct + '%"></i></div><span class="small">' + n + '/' + nd + ' hari</span></div>';
         }).join('') + '</div></details>';
     }
+    // Pengingat arsip (mulai 1 Januari 2028): tahun yang sudah lewat & belum di-download Excel 1 tahun
     function retentionCard() {
-      var ms = F.index.months || [], curM = monthOf(today());
-      var notExp = ms.filter(function (m) { return m < curM && !F.index.exported[m]; });
+      if (today() < REMIND_FROM) return '';
+      var ms = F.index.months || [], y = today().slice(0, 4), done = F.index.exportedYears || {};
+      var years = uniq(ms.map(function (m) { return m.slice(0, 4); })).filter(function (yy) { return yy < y && !done[yy]; }).sort();
       var full = ms.length >= KEEP_MONTHS - 1;
-      if (!notExp.length && !full) return '';
-      return '<div class="card card-pad remind-card"><b>Penyimpanan riwayat: ' + ms.length + '/' + KEEP_MONTHS + ' bulan</b><ul>' +
+      if (!years.length && !full) return '';
+      return '<div class="card card-pad remind-card"><b>Penyimpanan riwayat: ' + ms.length + '/' + KEEP_MONTHS + ' bulan (2 tahun)</b><ul>' +
+        (years.length ? '<li>Arsip tahunan belum di-download: ' + years.map(function (yy) { return '<a href="#" data-fa="export-year" data-y="' + yy + '"><b>' + yy + '</b></a>'; }).join(', ') + '. Download Excel 1 tahun untuk disimpan.</li>' : '') +
         (full ? '<li>Website hanya menyimpan <b>' + KEEP_MONTHS + ' bulan terakhir</b>. Data <b>' + esc(monthName(ms[0])) + '</b> akan terhapus otomatis saat data bulan baru masuk.</li>' : '') +
-        (notExp.length ? '<li>Belum di-export: ' + notExp.map(function (m) { return '<a href="#" data-fa="pick" data-m="' + m + '">' + esc(monthName(m)) + '</a>'; }).join(', ') + '. Export ke Excel tiap bulan sebagai arsip.</li>' : '') +
         '</ul></div>';
     }
 
@@ -664,6 +670,76 @@
       finally { loading(false); if (ctx.route() === 'angber-riwayat') renderHistory(); }
     }
 
+    // ---------- Download Excel 1 tahun (arsip) ----------
+    async function exportYear(y) {
+      if (!y) return;
+      loading('Menyiapkan Excel tahun ' + y + '…');
+      try {
+        await loadIndex(true);
+        var ms = (F.index.months || []).filter(function (m) { return m.slice(0, 4) === y; }).sort();
+        if (!ms.length) { toast('Tidak ada data tahun ' + y + ' di website', true); return; }
+        var list = [];
+        for (var i = 0; i < ms.length; i++) list = list.concat(await loadMonth(ms[i], true));
+        list.sort(function (a, b) { return (a.date + a.no).localeCompare(b.date + b.no); });
+        var ExcelJS = await ctx.loadExcelJS(), wb = new ExcelJS.Workbook();
+        var thin = { style: 'thin', color: { argb: 'FF000000' } }, border = { top: thin, left: thin, bottom: thin, right: thin };
+        var head = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFBDD7EE' } };
+        var ws = wb.addWorksheet('Reservasi ' + y);
+        var cols = [['No', 6], ['No. Reservasi', 15], ['Tanggal', 12], ['Bulan', 14], ['Program', 16], ['Jenis Armada', 15], ['Unit', 10], ['No. Polisi', 13], ['Driver', 22], ['Helper', 22], ['Fungsi', 9], ['Nama User', 20], ['Est. Tonase (ton)', 12], ['Radius / Boom (m)', 12], ['Barang yang dibawa', 32], ['Lokasi (muat)', 22], ['Tujuan', 22], ['Catatan', 22], ['Status', 14], ['Dibuat oleh', 16], ['Waktu dibuat', 17], ['Diubah oleh', 16], ['Waktu diubah', 17]];
+        ws.columns = cols.map(function (c) { return { width: c[1] }; });
+        ws.mergeCells(1, 1, 1, cols.length);
+        ws.getCell(1, 1).value = 'ARSIP RESERVASI ANGKUTAN BERAT TAHUN ' + y + ' — FIELD RANTAU ZONA 1';
+        ws.getCell(1, 1).font = { bold: true, size: 14 };
+        ws.mergeCells(2, 1, 2, cols.length);
+        ws.getCell(2, 1).value = 'Periode: ' + monthName(ms[0]) + ' – ' + monthName(ms[ms.length - 1]) + ' · ' + list.length + ' reservasi · Diunduh ' + new Date().toLocaleString('id-ID') + ' oleh ' + me();
+        var hr = ws.getRow(4);
+        cols.forEach(function (c, i) { var cell = hr.getCell(i + 1); cell.value = c[0]; cell.font = { bold: true }; cell.fill = head; cell.border = border; cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }; });
+        list.forEach(function (r, i) {
+          var row = ws.getRow(5 + i);
+          [i + 1, r.no, r.date ? new Date(r.date + 'T00:00:00') : '', monthName(monthOf(r.date)), r.program || '', r.jenis, r.unit, r.nopol || '', r.driver, r.helper || '', r.fungsi, r.user, r.tonase == null ? '' : r.tonase, r.boom == null ? '' : r.boom, r.barang, r.lokasi, r.tujuan, r.note || '', r.status, r.createdBy || '', r.createdAt ? new Date(r.createdAt) : '', r.updatedBy || '', r.updatedAt ? new Date(r.updatedAt) : '']
+            .forEach(function (v, j) { var c = row.getCell(j + 1); c.value = v; c.border = border; c.alignment = { vertical: 'top', wrapText: true }; });
+          row.getCell(3).numFmt = 'dd/mm/yyyy'; row.getCell(21).numFmt = 'dd/mm/yyyy hh:mm'; row.getCell(23).numFmt = 'dd/mm/yyyy hh:mm';
+        });
+        ws.views = [{ state: 'frozen', ySplit: 4 }];
+        ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4 + Math.max(list.length, 1), column: cols.length } };
+        // Rekap utilisasi: hari terpakai per unit per bulan
+        var wu = wb.addWorksheet('Utilisasi ' + y), act = list.filter(function (r) { return ACTIVE[r.status]; });
+        wu.getColumn(1).width = 10; wu.getColumn(2).width = 16; wu.getColumn(3).width = 12;
+        wu.mergeCells(1, 1, 1, 4 + ms.length);
+        wu.getCell(1, 1).value = 'UTILISASI KENDARAAN BERAT ' + y + ' — jumlah hari dipakai per bulan';
+        wu.getCell(1, 1).font = { bold: true, size: 13 };
+        var h2 = wu.getRow(3);
+        ['Unit', 'Jenis', 'No. Polisi'].concat(ms.map(function (m) { return BULAN[+m.slice(5, 7) - 1].slice(0, 3); })).concat(['Total hari']).forEach(function (v, j) {
+          var c = h2.getCell(j + 1); c.value = v; c.font = { bold: true }; c.fill = head; c.border = border; c.alignment = { horizontal: 'center' };
+          if (j >= 3) wu.getColumn(j + 1).width = 9;
+        });
+        F.master.units.forEach(function (u, i) {
+          var row = wu.getRow(4 + i), tot = 0;
+          row.getCell(1).value = u.id; row.getCell(2).value = u.type; row.getCell(3).value = u.nopol;
+          ms.forEach(function (m, k) {
+            var days = {};
+            act.forEach(function (r) { if (r.unit === u.id && monthOf(r.date) === m) days[r.date] = 1; });
+            var n = Object.keys(days).length; tot += n;
+            var c = row.getCell(4 + k); c.value = n; c.alignment = { horizontal: 'center' };
+          });
+          row.getCell(4 + ms.length).value = tot;
+          for (var j = 1; j <= 4 + ms.length; j++) row.getCell(j).border = border;
+        });
+        var buf = await wb.xlsx.writeBuffer();
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        a.download = 'Arsip_Reservasi_Angkutan_Berat_' + y + '.xlsx';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+        // tandai arsip tahun ini sudah di-download (untuk pengingat mulai 2028)
+        if (y < today().slice(0, 4) && !(F.index.exportedYears || {})[y] && ctx.ghToken()) {
+          try { await commit({ exportedYear: y }, 'Angkutan berat: arsip tahun ' + y + ' di-download (' + me() + ')'); } catch (e) { /* tidak penting */ }
+        }
+        toast('Excel tahun ' + y + ' di-download (' + list.length + ' reservasi)');
+      } catch (e) { toast('Gagal export: ' + e.message, true); }
+      finally { loading(false); if (ctx.route() === 'angber-riwayat') renderHistory(); }
+    }
+
     // ---------- Master armada (Owner / Co-Owner / Admin Angkutan) ----------
     function masterCard() {
       if (!isAdmin()) return '';
@@ -786,6 +862,7 @@
       if (act === 'reload') rerender();
       else if (act === 'refresh') { F.months = {}; renderHistory(true); }
       else if (act === 'export') exportMonth();
+      else if (act === 'export-year') exportYear(a.getAttribute('data-y'));
       else if (act === 'fstatus') { F.filt.status = F.filt.status === a.getAttribute('data-v') && a.classList.contains('kpi') ? '' : a.getAttribute('data-v'); renderHistory(); }
       else if (act === 'freset') { F.filt = { jenis: '', status: '', program: '', unit: '', fungsi: '', driver: '', date: '', q: '' }; renderHistory(); }
       else if (act === 'status') setStatus(id, a.getAttribute('data-v'));

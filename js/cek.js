@@ -21,6 +21,9 @@
   var BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
   var TKO = 'TKO No. B8-079/PHE04000/2026-S9';
   var DRAFT_KEY = 'mw:cek-draft:';
+  // Penyimpanan 24 bulan (2 tahun): bulan ke-25 masuk -> bulan paling lama (+ tanda tangannya) dihapus otomatis.
+  // Pengingat download arsip tahunan aktif mulai 1 Januari 2028.
+  var KEEP_MONTHS = 24, REMIND_FROM = '2028-01-01', IDXP = DIR + 'index.js';
 
   // ---------- F004 Pre-Journey Inspection Checklist (Lampiran 6) ----------
   var PJI = [
@@ -156,14 +159,33 @@
       Object.keys(C.months).forEach(function (m) { (C.months[m] || []).forEach(function (x) { if (x.id === id) r = x; }); });
       return r;
     }
-    // simpan atomik: file bulan (+ tanda tangan pengemudi bila ada)
+    async function loadIdx(force) {
+      if (C.idx && !force) return C.idx;
+      C.idx = (await pass().readJSON(IDXP).catch(function () { return null; })) || { months: [], exportedYears: {} };
+      C.idx.exportedYears = C.idx.exportedYears || {};
+      return C.idx;
+    }
+    // simpan atomik: file bulan (+ tanda tangan pengemudi bila ada) + daftar bulan; bulan di luar 24 bulan terakhir dihapus
     async function save(month, fn, message, ttd) {
+      var idx = await loadIdx(true), known = {};
+      (idx.months || []).forEach(function (m) { known[m] = 1; });
+      Object.keys(C.months).forEach(function (m) { if ((C.months[m] || []).length) known[m] = 1; });
+      known[month] = 1;
+      var all = Object.keys(known).sort().reverse(), keep = all.slice(0, KEEP_MONTHS), drop = all.slice(KEEP_MONTHS);
       var specs = [{ path: mpath(month), varName: 'MW_FCEK', note: 'Checklist Inspection Angkutan Berat ' + month, mutate: function (cur) {
         cur = cur || { list: [] };
         cur.list = fn(cur.list || []) || cur.list;
         return cur;
       } }];
       if (ttd) specs.push({ path: tpath(month), varName: 'MW_FCEKT', note: 'Tanda tangan pengemudi ' + month, mutate: function (cur) { cur = cur || {}; ttd(cur); return cur; } });
+      specs.push({ path: IDXP, varName: 'MW_FCEKI', note: 'Daftar bulan Checklist Inspection (maks. ' + KEEP_MONTHS + ' bulan)', mutate: function (cur) {
+        cur = cur || { months: [], exportedYears: {} };
+        var set = {}; (cur.months || []).concat(keep).forEach(function (m) { set[m] = 1; });
+        drop.forEach(function (m) { delete set[m]; });
+        cur.months = Object.keys(set).sort(); cur.exportedYears = cur.exportedYears || {};
+        C.idx = cur; return cur;
+      } });
+      drop.forEach(function (m) { specs.push({ path: mpath(m), del: true }, { path: tpath(m), del: true }); delete C.months[m]; delete C.ttd[m]; });
       var out = await pass().atomicMulti(specs, message);
       C.months[month] = out[mpath(month)].list;
       if (out[tpath(month)]) C.ttd[month] = out[tpath(month)];
@@ -260,7 +282,7 @@
     async function renderList(force) {
       var v = view();
       v.innerHTML = '<div class="card card-pad muted">Memuat Checklist Inspection…</div>';
-      try { await Promise.all(visibleMonths().map(function (m) { return loadMonth(m, force); })); }
+      try { await Promise.all(visibleMonths().map(function (m) { return loadMonth(m, force); }).concat([loadIdx(force)])); }
       catch (e) { v.innerHTML = '<div class="card card-pad"><b>Gagal memuat</b><div class="small muted">' + esc(e.message) + '</div></div>'; return; }
       if (ctx.route() !== 'angber-cek' || ctx.routeArg()) return;
       var all = allLoaded(), trips = all.filter(function (r) { return !isUnit(r); }), units = all.filter(isUnit);
@@ -275,7 +297,8 @@
         if (C.filt === 'JMP menunggu') return r.jmpNeed && r.jmpStatus === ST.pending && r.status === ST.ok;
         return r.status === C.filt;
       });
-      v.innerHTML =
+      var yNow = (C.month || today()).slice(0, 4);
+      v.innerHTML = retentionCard() +
         '<div class="card card-pad toolbar" style="margin:0 0 10px">' + tabs.map(function (t) {
           return '<span class="chip-toggle' + (C.filt === t[0] ? ' on' : '') + (t[0] === TAB_UNIT ? ' cek-tab-unit' : '') + '" data-ck="tab" data-v="' + esc(t[0]) + '">' + esc(t[0]) + ' <b>' + t[1] + '</b></span>';
         }).join('') + '</div>' +
@@ -283,6 +306,7 @@
         '<label class="small muted">Bulan <input class="input sm" type="month" id="ckMonth" value="' + esc(C.month || '') + '" title="Kosong = bulan ini & bulan lalu"></label>' +
         '<button class="btn sm" data-ck="refresh">Muat ulang</button>' +
         (uTab && units.length ? '<button class="btn sm" data-ck="excel-unit">Export Excel rekap</button>' : '') +
+        '<button class="btn sm" data-ck="excel-year" data-y="' + yNow + '" title="Checklist Perjalanan + Unit Inspection setahun penuh — untuk arsip">Download Excel 1 tahun (' + yNow + ')</button>' +
         '<span class="spacer"></span>' +
         (canCreate() ? '<a class="btn primary" href="#/angber-cek/unit">+ Create Unit Inspection</a><a class="btn primary" href="#/angber-cek/baru">+ Create Checklist</a>' : '') + '</div>' +
         (uTab ? dailyHtml() : '') +
@@ -290,6 +314,18 @@
           : '<div class="card empty"><h3>Belum ada ' + (uTab ? 'Unit Inspection' : 'checklist' + (C.filt === 'Semua' ? '' : ' ' + esc(C.filt.toLowerCase()))) + '</h3><p>' +
             (uTab ? 'Unit Inspection (F004) wajib diisi Operator <b>setiap hari untuk setiap unit</b>, jalan atau tidak — klik <b>+ Create Unit Inspection</b>.' : canCreate() ? 'Klik <b>+ Create Checklist</b> saat unit akan jalan — pilih dari Reservasi / Riwayat Armada.' : 'Checklist dibuat oleh Operator / HSSE.') + '</p></div>');
       if (uTab) ctx.fleet().loadMaster().then(function () { var d = document.getElementById('ckDaily'); if (d && ctx.route() === 'angber-cek' && !ctx.routeArg()) d.outerHTML = dailyHtml(); }).catch(function () {});
+    }
+    // Pengingat arsip (mulai 1 Januari 2028): tahun lalu yang belum di-download Excel 1 tahun
+    function retentionCard() {
+      if (today() < REMIND_FROM || !C.idx) return '';
+      var y = today().slice(0, 4), ms = C.idx.months || [], done = C.idx.exportedYears || {}, seen = {};
+      var years = ms.map(function (m) { return m.slice(0, 4); }).filter(function (yy) { if (seen[yy] || yy >= y || done[yy]) return false; seen[yy] = 1; return true; }).sort();
+      var full = ms.length >= KEEP_MONTHS - 1;
+      if (!years.length && !full) return '';
+      return '<div class="card card-pad remind-card" style="margin-bottom:10px"><b>Penyimpanan Checklist Inspection: ' + ms.length + '/' + KEEP_MONTHS + ' bulan (2 tahun)</b><ul>' +
+        (years.length ? '<li>Arsip tahunan belum di-download: ' + years.map(function (yy) { return '<a href="#" data-ck="excel-year" data-y="' + yy + '"><b>' + yy + '</b></a>'; }).join(', ') + '. Download Excel 1 tahun untuk disimpan.</li>' : '') +
+        (full ? '<li>Website hanya menyimpan <b>' + KEEP_MONTHS + ' bulan terakhir</b>. Data <b>' + esc(BULAN[+ms[0].slice(5, 7) - 1] + ' ' + ms[0].slice(0, 4)) + '</b> akan terhapus otomatis saat data bulan baru masuk.</li>' : '') +
+        '</ul></div>';
     }
     // Kepatuhan harian: unit yang sudah / belum Unit Inspection hari ini
     function dailyHtml() {
@@ -1086,6 +1122,88 @@
       } catch (e) { toast('Gagal membuat Excel: ' + e.message, true); }
       finally { loading(false); }
     }
+    async function excelYear(y) {
+      if (!y) return;
+      loading('Menyiapkan Excel tahun ' + y + '…');
+      try {
+        var ms = []; for (var k = 1; k <= 12; k++) ms.push(y + '-' + pad(k));
+        var recs = [];
+        for (var i = 0; i < ms.length; i++) recs = recs.concat(await loadMonth(ms[i], true));
+        if (!recs.length) { toast('Tidak ada data Checklist Inspection tahun ' + y, true); return; }
+        await ctx.fleet().loadMaster().catch(function () {});
+        var trips = recs.filter(function (r) { return !isUnit(r); }).sort(function (a, b) { return (a.date + a.no).localeCompare(b.date + b.no); });
+        var units = recs.filter(isUnit).sort(function (a, b) { return (a.date + a.h.unit).localeCompare(b.date + b.h.unit); });
+        var ExcelJS = await ctx.loadExcelJS(), wb = new ExcelJS.Workbook(), BLUE = 'FF0A5CC2';
+        var thin = { style: 'thin', color: { argb: 'FFC5D0DE' } }, border = { top: thin, left: thin, bottom: thin, right: thin };
+        function sheet(name, title, cols, rows, dateCols) {
+          var ws = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 4 }] });
+          cols.forEach(function (c, i) { ws.getColumn(i + 1).width = c[1]; });
+          ws.mergeCells(1, 1, 1, cols.length); ws.getCell(1, 1).value = title; ws.getCell(1, 1).font = { bold: true, size: 13, color: { argb: BLUE } };
+          ws.mergeCells(2, 1, 2, cols.length); ws.getCell(2, 1).value = 'PT Pertamina EP — Field Rantau · Angkutan Berat · ' + TKO + ' · ' + rows.length + ' data · diunduh ' + new Date().toLocaleString('id-ID') + ' oleh ' + me();
+          ws.getCell(2, 1).font = { size: 9, color: { argb: 'FF475569' } };
+          var hr = ws.getRow(4); cols.forEach(function (c, i) { hr.getCell(i + 1).value = c[0]; });
+          hr.eachCell(function (cl) { cl.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cl.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BLUE } }; cl.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }; cl.border = border; });
+          hr.height = 30;
+          rows.forEach(function (vals, i) {
+            var row = ws.getRow(5 + i); row.values = vals;
+            row.eachCell({ includeEmpty: true }, function (cl) { cl.border = border; cl.alignment = { vertical: 'top', wrapText: true }; });
+            (dateCols || []).forEach(function (c) { row.getCell(c[0]).numFmt = c[1]; });
+          });
+          ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: cols.length } };
+        }
+        var dt = function (iso) { return iso ? new Date(iso) : ''; }, dd = function (d) { return d ? new Date(d + 'T00:00:00') : ''; };
+        sheet('Checklist Perjalanan ' + y, 'ARSIP CHECKLIST PERJALANAN (F001 · F002 JMP · F003) TAHUN ' + y,
+          [['No', 5], ['No. Dokumen', 14], ['Tanggal', 12], ['Unit', 10], ['No. Polisi', 13], ['Jenis', 15], ['Pengemudi', 20], ['Asal', 20], ['Tujuan', 22], ['Jenis Perjalanan', 12], ['Wilayah', 10], ['Faktor Eskalasi (Ya)', 34], ['JMP', 9], ['Nilai Risiko', 9], ['Kategori', 10], ['F003', 7], ['Status', 18], ['Dibuat oleh', 15], ['Waktu dibuat', 16], ['Review HSSE', 15], ['Waktu review', 16], ['Approve oleh', 15], ['Waktu approve', 16], ['TTD Pejabat', 20]],
+          trips.map(function (r, i) {
+            var escYa = ESC.map(function (t, j) { return (r.pja && r.pja.esc[j + 1] === 'Y') ? (j === 12 ? 'Lainnya: ' + (r.pja.escLain || '-') : t) : null; }).filter(Boolean);
+            var jt = r.jmpNeed ? jmpTotal(r.jmp) : null;
+            return [i + 1, r.no, dd(r.date), r.h.unit, r.h.nopol || '', r.h.jenis || '', r.h.driver || '', r.h.asal || '', r.h.tujuan || '', r.h.jenisPerjalanan || '', r.h.wilayah === 'Luar' ? 'Luar' : 'Dalam', escYa.join('; ') || '-',
+              r.jmpNeed ? 'Wajib' : 'Tidak', jt ? jt.total : '', jt ? jt.cat : '', Object.keys((r.lts || {}).c || {}).filter(function (k) { return r.lts.c[k]; }).length + '/8', r.status,
+              r.createdBy || '', dt(r.createdAt), r.reviewedBy || '', dt(r.reviewedAt), r.approvedBy || '', dt(r.approvedAt), r.signerName || ''];
+          }), [[3, 'dd/mm/yyyy'], [19, 'dd/mm/yyyy hh:mm'], [21, 'dd/mm/yyyy hh:mm'], [23, 'dd/mm/yyyy hh:mm']]);
+        sheet('Unit Inspection ' + y, 'ARSIP UNIT INSPECTION (F004 PRE-JOURNEY INSPECTION) TAHUN ' + y,
+          [['No', 5], ['No. Dokumen', 14], ['Tanggal', 12], ['Unit', 10], ['No. Polisi', 13], ['Jenis', 16], ['Operator / Pengemudi', 22], ['Ya', 6], ['Tidak', 7], ['N/A', 6], ['Butir Tidak & Keterangan', 60], ['Catatan', 30], ['Dibuat oleh', 16], ['Waktu Submit', 17]],
+          units.map(function (r, i) {
+            var ps = pjiSummary(r.pji), bad = PJI_KEYS.filter(function (k) { return r.pji.a[k[0]] === 'T'; }).map(function (k) { return k[1] + (r.pji.k[k[0]] ? ' (' + r.pji.k[k[0]] + ')' : ''); });
+            return [i + 1, r.no, dd(r.date), r.h.unit, r.h.nopol || '', r.h.jenis || '', r.h.driver || '', ps.y, ps.t, ps.na, bad.join('; ') || '-', r.pji.cat || '', r.createdBy || '', dt(r.createdAt)];
+          }), [[3, 'dd/mm/yyyy'], [14, 'dd/mm/yyyy hh:mm']]);
+        // Kepatuhan Unit Inspection per bulan (jumlah hari diinspeksi per unit)
+        var uids = ((S.fleet && S.fleet.master && S.fleet.master.units) || []).map(function (u) { return u.id; });
+        units.forEach(function (r) { if (uids.indexOf(r.h.unit) < 0) uids.push(r.h.unit); });
+        var has = {}; units.forEach(function (r) { has[r.h.unit + '|' + r.date] = 1; });
+        var wk = wb.addWorksheet('Kepatuhan ' + y);
+        wk.getCell(1, 1).value = 'Kepatuhan Unit Inspection ' + y + ' — jumlah hari diinspeksi / jumlah hari dalam bulan'; wk.getCell(1, 1).font = { bold: true, color: { argb: BLUE } };
+        wk.getColumn(1).width = 12;
+        var h3 = wk.getRow(3); h3.getCell(1).value = 'Unit';
+        ms.forEach(function (m, j) { h3.getCell(j + 2).value = BULAN[j].slice(0, 3); wk.getColumn(j + 2).width = 9; });
+        h3.getCell(14).value = 'Total'; wk.getColumn(14).width = 10;
+        h3.eachCell(function (cl) { cl.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cl.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BLUE } }; cl.alignment = { horizontal: 'center' }; cl.border = border; });
+        uids.forEach(function (u, i) {
+          var row = wk.getRow(4 + i), tot = 0; row.getCell(1).value = u; row.getCell(1).font = { bold: true };
+          ms.forEach(function (m, j) {
+            var nd = new Date(+y, j + 1, 0).getDate(), n = 0;
+            for (var d = 1; d <= nd; d++) if (has[u + '|' + m + '-' + pad(d)]) n++;
+            tot += n;
+            var cl = row.getCell(j + 2); cl.value = n + '/' + nd; cl.alignment = { horizontal: 'center' }; cl.border = border;
+          });
+          row.getCell(14).value = tot; row.getCell(14).border = border; row.getCell(1).border = border;
+        });
+        var buf = await wb.xlsx.writeBuffer();
+        var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        a.download = 'Arsip_Checklist_Inspection_' + y + '.xlsx'; document.body.appendChild(a); a.click(); a.remove();
+        // tandai arsip tahun ini sudah di-download (untuk pengingat mulai 2028)
+        if (y < today().slice(0, 4) && ctx.ghToken && ctx.ghToken() && !((C.idx || {}).exportedYears || {})[y]) {
+          try {
+            await pass().atomicMulti([{ path: IDXP, varName: 'MW_FCEKI', note: 'Daftar bulan Checklist Inspection (maks. ' + KEEP_MONTHS + ' bulan)', mutate: function (cur) {
+              cur = cur || { months: [], exportedYears: {} }; cur.exportedYears = cur.exportedYears || {};
+              cur.exportedYears[y] = { at: new Date().toISOString(), by: me() }; C.idx = cur; return cur;
+            } }], 'Checklist Inspection: arsip tahun ' + y + ' di-download (' + me() + ')');
+          } catch (e) { /* tidak penting */ }
+        }
+        toast('Excel tahun ' + y + ' di-download (' + trips.length + ' checklist, ' + units.length + ' unit inspection)');
+      } catch (e) { toast('Gagal membuat Excel: ' + e.message, true); }
+      finally { loading(false); if (ctx.route() === 'angber-cek' && !ctx.routeArg()) renderList(); }
+    }
     function previewForm() {
       var f = clone(C.form), need = isUnit(f) ? [] : jmpNeed(f);
       var r = Object.assign(f, { id: 'draft', no: f.no || 'DRAFT', status: '', jmpNeed: need.length > 0, jmpWhy: need, jmpStatus: need.length ? ST.pending : null, createdBy: f.createdBy || me(), createdAt: f.createdAt || new Date().toISOString() });
@@ -1112,6 +1230,7 @@
       if (a.tagName !== 'A') e.preventDefault();
       if (act === 'tab') { C.filt = a.getAttribute('data-v'); renderList(); }
       else if (act === 'excel-unit') excelUnits();
+      else if (act === 'excel-year') excelYear(a.getAttribute('data-y'));
       else if (act === 'drv-list') { C.form.h.driverManual = false; C.form.h.driver = ''; redraw(); }
       else if (act === 'review') review(id);
       else if (act === 'pick-unit') {
@@ -1171,6 +1290,6 @@
       Object.keys(C.months).forEach(function (m) { (C.months[m] || []).forEach(function (r) { if ((r.status === ST.review && canReview()) || (r.status === ST.pending && canApprove()) || (r.jmpNeed && r.jmpStatus === ST.pending && r.status === ST.ok && canJmp())) n++; }); });
       return n;
     }
-    return { render: render, pendingCount: pendingCount, reset: function () { C.months = {}; C.ttd = {}; C.form = null; C.filt = null; C.kind = ''; C.month = null; } };
+    return { render: render, pendingCount: pendingCount, reset: function () { C.months = {}; C.ttd = {}; C.idx = null; C.form = null; C.filt = null; C.kind = ''; C.month = null; } };
   };
 })(typeof window !== 'undefined' ? window : this);
