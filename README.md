@@ -191,7 +191,7 @@ Menu **Reservasi Armada** dan **Riwayat Armada** — khusus angkutan berat (Cran
 
 - **Reservasi Armada**: tanggal pemakaian, jenis & unit armada, driver, helper (keduanya ada pilihan **Other — ketik sendiri**), fungsi (WO, WS, PE, RAM, HSSE, SCM, Finance, LR), nama user, estimasi tonase, **radius angkut / boom (m)**, barang, lokasi muat, tujuan → **Simpan Reservasi**. Unit yang sudah dipakai di tanggal yang sama ditandai.
 - **Riwayat Armada**: filter per bulan/armada/status (Terjadwal, Selesai, Dibatalkan), tandai Selesai, edit, utilisasi per unit, dan **Export Excel** per bulan (sheet Reservasi + Utilisasi).
-- Data disimpan terenkripsi per bulan (`data/fleet/YYYY-MM.js`), **maks. 12 bulan (1 tahun)**: data bulan ke-13 masuk → bulan paling lama terhapus otomatis. Export tiap bulan sebagai arsip (website mengingatkan bulan yang belum di-export).
+- Data disimpan terenkripsi per bulan (`data/fleet/YYYY-MM.js`), **maks. 24 bulan (2 tahun)**: data bulan ke-25 masuk → bulan paling lama terhapus otomatis. Export tiap bulan sebagai arsip (website mengingatkan bulan yang belum di-export).
 - Master armada/driver/helper (`data/fleet/master.js`, terenkripsi; tanpa KTP/SIM/no. HP) diubah di **Pengaturan → Master Angkutan Berat**.
 
 | Peran | Akses |
@@ -238,3 +238,8 @@ Di bawah kolom **Call RO** selalu tampil saran: `pemakaian/bulan × (cover + lea
 - TTD pejabat yang tertempel saat approve (siapa pun yang klik, termasuk Mandor): **tanggal dokumen ganjil → Owner Utama, genap → Co-Owner** (Co-Owner teratas di daftar Pengguna yang punya tanda tangan). Reviewer HSSE tertempel sebelum pejabat.
 - Dua pilihan: **Create Unit Inspection** (F004, wajib setiap hari untuk setiap unit — jalan atau tidak) dan **Create Checklist** (F001 + F003 + JMP bila wajib, dari Reservasi/Riwayat Armada saat unit jalan).
 - **Unit Inspection tanpa approval**: Operator pilih unit → Operator/Pengemudi otomatis (default driver unit, bisa pilih lain / ketik) → isi F004 → tanda tangan → **Submit** (status Tersubmit). Tab **Unit Inspection** menampilkan semua inspeksi harian + rekap unit yang belum diinspeksi hari ini; **Export Excel rekap** (sheet rekap + kepatuhan harian unit × tanggal) & PDF per inspeksi. Tab lain khusus Checklist Perjalanan.
+
+### Penyimpanan 2 tahun & arsip tahunan (Riwayat Armada & Checklist Inspection)
+- Hanya dua menu ini yang dibersihkan otomatis: disimpan **24 bulan terakhir**; bulan ke-25 masuk → bulan paling lama terhapus (Checklist: termasuk tanda tangannya; daftar bulan di `data/fleet/cek/index.js`).
+- Tombol **Download Excel 1 tahun** di kedua menu (Riwayat Armada: reservasi + utilisasi per bulan; Checklist: Checklist Perjalanan + Unit Inspection + kepatuhan per bulan).
+- **Pengingat arsip aktif mulai 1 Januari 2028**: setiap tahun baru, tahun sebelumnya yang belum di-download Excel 1 tahun tampil sebagai pengingat (hilang setelah di-download).
