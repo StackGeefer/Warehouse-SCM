@@ -249,3 +249,9 @@ Di bawah kolom **Call RO** selalu tampil saran: `pemakaian/bulan × (cover + lea
 - Tanda tangan di layar = tanda tangan **pembuat** (Dispatcher/HSSE), tertempel di F001, JMP & F003.
 - Tidak ada Review HSSE lagi: diajukan → **Menunggu Approval** (Mandor / Owner / Co-Owner; TTD pejabat ganjil Owner / genap Co-Owner).
 - **Operator** hanya Create Unit Inspection.
+
+## Physical Check & Checklist Inspection — Checklist Gudang
+- Menu **Physical Check** menjadi **Physical Check & Checklist Inspection** dengan dua tab: **Physical Check** & **Checklist Gudang** (`#/pcg`).
+- **Ceklist Kondisi Warehouse**: Pagar (5), Bangunan Area Warehouse 01–07 (Pintu/Dinding/Atap), Tools & Alat Angkat (Forklift 01–03, Trolley, Hand Jack Pallet, Overhead Crane), Lain-lain (Kelistrikan, Lampu Penerangan) → **Baik / Rusak** + keterangan + **foto** (kamera / galeri, dikompres otomatis).
+- **Tanpa approval** — langsung **Submit** dengan tanda tangan **Petugas** (Rizky, Sukirno, Alfandy, Ilfandy, Syaiful, Aldi, Indro, Wawan) & **Pengawas Ali Ahmad**. PDF seperti form kertas + lampiran foto.
+- Data: `data/gudang/YYYY-MM.js` + `data/gudang/m/<id>.js` (tanda tangan & foto), terenkripsi.

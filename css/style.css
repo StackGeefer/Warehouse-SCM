@@ -1115,3 +1115,23 @@ tr.user-row:hover .drag-h { color: var(--brand); }
 .cek-card.cek-unit { border-left: 4px solid var(--bau); }
 .pw-modal.cek-rev-modal .card { width: min(640px, 94vw); max-width: 640px; }
 .cek-rev-modal #ckRevSign { width: 100%; aspect-ratio: 3 / 1; border: 1px dashed var(--line); border-radius: 12px; background: #fff; touch-action: none; display: block; }
+
+/* Physical Check & Checklist Inspection: tab + Checklist Gudang */
+.pc-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.pc-tabs .chip-toggle { text-decoration: none; font-weight: 700; padding: 8px 16px; }
+.gdg-today { margin-bottom: 0; border-left: 4px solid var(--line); }
+.gdg-today.ok { border-left-color: var(--ok); background: var(--ok-soft); }
+.gdg-today.warn { border-left-color: var(--warn); background: var(--warn-soft); }
+.gdg-row { grid-template-columns: minmax(0, 1fr) auto minmax(140px, 260px) 64px; }
+.gdg-foto { position: relative; display: flex; justify-content: center; }
+.gdg-foto img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); cursor: zoom-in; }
+.gdg-foto .pc-f-del { position: absolute; top: -6px; right: 0; width: 20px; height: 20px; padding: 0; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-size: 10px; }
+.gdg-signs { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.gdg-signs canvas { width: 100%; aspect-ratio: 3 / 1; border: 1px dashed var(--line); border-radius: 12px; background: #fff; touch-action: none; display: block; margin: 6px 0; }
+.gdg-bad { margin-top: 6px; color: var(--bad); }
+@media (max-width: 760px) {
+  .gdg-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .gdg-row .cek-ket { grid-column: 1; }
+  .gdg-row .gdg-foto { grid-column: 2; }
+  .gdg-row .pc-f-btn { width: auto; height: 38px; }
+}

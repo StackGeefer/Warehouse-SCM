@@ -188,7 +188,7 @@
       var list = P.idx.list.slice().sort(function (a, b) { return (b.createdAt || '').localeCompare(a.createdAt || ''); });
       var keepCreate = document.querySelector('.pc-create');
       if (keepCreate && keepCreate.open) { var box = document.getElementById('pcListBox'); if (box) { box.innerHTML = listHtml(list); return; } }
-      view().innerHTML = (canManage() ? createCard() : '') + '<div class="card" id="pcListBox">' + listHtml(list) + '</div>';
+      view().innerHTML = (ctx.tabs ? ctx.tabs('pc') : '') + (canManage() ? createCard() : '') + '<div class="card" id="pcListBox">' + listHtml(list) + '</div>';
       bindCreate();
     }
     function listHtml(list) {

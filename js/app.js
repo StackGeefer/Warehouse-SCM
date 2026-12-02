@@ -51,7 +51,7 @@
   };
 
   // Repo GitHub tempat data website disimpan (bisa diganti di Pengaturan)
-  var APP_VERSION = '20261202c'; // samakan dengan ?v= di index.html setiap rilis
+  var APP_VERSION = '20261202d'; // samakan dengan ?v= di index.html setiap rilis
   var DEFAULT_REPO = 'StackGeefer/Warehouse-SCM';
   var GH_BRANCH = 'main';
   var RECENT_MS = 15 * 60 * 1000;
@@ -322,7 +322,8 @@
     terima: ['Penerimaan Material', 'Material masuk — BASTB, SPB, LHPB & Form Denda Keterlambatan (TKO B7-084 Lampiran 3–7) dalam satu form'],
     'terima-riwayat': ['Riwayat Penerimaan Material', 'Approval Owner / Co-Owner, tanda tangan otomatis, export PDF atau Excel'],
     kembali: ['Pengembalian Material & Penitipan DC', 'BA Pengembalian Material (TKO B7-044) & BA Penitipan Material Direct Charge (Memo VP SCM 2230)'],
-    pc: ['Physical Check', 'Cek fisik stok gudang — Owner membuat daftar KIMAP, rekan Warehouse cukup isi jumlah fisik (tersimpan otomatis)'],
+    pc: ['Physical Check & Checklist Inspection', 'Cek fisik stok gudang (Physical Check) & Ceklist Kondisi Warehouse (Checklist Gudang)'],
+    pcg: ['Physical Check & Checklist Inspection', 'Ceklist Kondisi Warehouse — Pagar, Bangunan, Tools & Alat Angkat · tanda tangan Petugas & Pengawas'],
     'kembali-riwayat': ['Riwayat Pengembalian Material & Penitipan DC', 'Approval Gerald / Seto, tanda tangan otomatis, masa penitipan Direct Charge & export PDF'],
     angber: ['Reservasi Armada', 'Angkutan Berat — Crane, Picker, Tronton, Trailer, Vacuum Truck & Forklift'],
     'angber-riwayat': ['Riwayat Armada', 'Riwayat pemakaian angkutan berat per bulan — filter, edit & export Excel'],
@@ -336,7 +337,7 @@
     if (!routeAllowed(r.name)) { location.replace('#/' + home); return; }
     $$('#nav a').forEach(function (a) {
       var rn = a.getAttribute('data-route');
-      a.classList.toggle('active', rn === r.name);
+      a.classList.toggle('active', rn === r.name || (rn === 'pc' && r.name === 'pcg'));
       a.classList.toggle('hidden', !routeAllowed(rn));
     });
     document.body.classList.toggle('ro-view', isLihat());
@@ -360,6 +361,7 @@
     else if (r.name === 'kembali') retMod().renderForm();
     else if (r.name === 'kembali-riwayat') retMod().renderHistory();
     else if (r.name === 'pc') pcMod().render();
+    else if (r.name === 'pcg') gudangMod().render();
     else if (r.name === 'angber') fleet().renderForm();
     else if (r.name === 'angber-riwayat') fleet().renderHistory();
     else if (r.name === 'angber-cek') cekMod().render();
@@ -1447,11 +1449,25 @@
   }
   // Physical Check — daftar KIMAP dari Owner, rekan Warehouse isi jumlah fisik (simpan otomatis)
   var Pc = null;
+  // Tab di atas halaman Physical Check & Checklist Inspection
+  function pcTabs(active) {
+    return '<div class="pc-tabs">' + [['pc', 'Physical Check'], ['pcg', 'Checklist Gudang']].map(function (t) {
+      return '<a class="chip-toggle' + (active === t[0] ? ' on' : '') + '" href="#/' + t[0] + '">' + t[1] + '</a>';
+    }).join('') + '</div>';
+  }
+  var Gudang = null;
+  function gudangMod() {
+    if (!Gudang) Gudang = window.GudangModule({
+      S: S, esc: esc, toast: toast, loading: loading, route: function () { return currentRoute().name; }, routeArg: function () { return currentRoute().arg; },
+      isOwner: isOwner, canInput: function () { return canWarehouse() && !isLihat(); }, pass: passMod, audit: logDelete, tabs: pcTabs
+    });
+    return Gudang;
+  }
   function pcMod() {
     if (!Pc) Pc = window.PcModule({
       S: S, esc: esc, toast: toast, loading: loading, route: function () { return currentRoute().name; }, routeArg: function () { return currentRoute().arg; },
       isOwner: isOwner, readOnly: isLihat, canInput: function () { return canWarehouse() && !isLihat(); }, pass: passMod, loadDet: loadDet,
-      loadExcelJS: Exporter.loadExcelJS, audit: logDelete, homeName: homeName,
+      loadExcelJS: Exporter.loadExcelJS, audit: logDelete, homeName: homeName, tabs: pcTabs,
       hasToken: function () { return !!ghToken(); }, ghCond: ghCond,
       decryptText: function (text) { var m = /"(MWK1\.[^"]+)"/.exec(text || ''); return m ? Vault.decrypt(S.key, m[1]) : Promise.resolve(null); }
     });
@@ -2520,6 +2536,7 @@
     S.user = null; S.key = null; S.adminKey = null; S.sharedTok = null; S.ds = { stock: null, oa: null, mb51: null }; S.idx = null;
     if (Fleet) Fleet.reset();
     if (Cek) Cek.reset();
+    if (Gudang) Gudang.reset();
     if (Pass) Pass.reset();
     if (Recv) Recv.reset();
     if (Ret) Ret.reset();
