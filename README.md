@@ -243,3 +243,9 @@ Di bawah kolom **Call RO** selalu tampil saran: `pemakaian/bulan × (cover + lea
 - Hanya dua menu ini yang dibersihkan otomatis: disimpan **24 bulan terakhir**; bulan ke-25 masuk → bulan paling lama terhapus (Checklist: termasuk tanda tangannya; daftar bulan di `data/fleet/cek/index.js`).
 - Tombol **Download Excel 1 tahun** di kedua menu (Riwayat Armada: reservasi + utilisasi per bulan; Checklist: Checklist Perjalanan + Unit Inspection + kepatuhan per bulan).
 - **Pengingat arsip aktif mulai 1 Januari 2028**: setiap tahun baru, tahun sebelumnya yang belum di-download Excel 1 tahun tampil sebagai pengingat (hilang setelah di-download).
+
+### Checklist Perjalanan oleh Dispatcher / HSSE (tanpa review)
+- **Create Checklist** hanya untuk role **Dispatcher** & **HSSE** (+ Owner/Co-Owner). Di atas form: **Dibuat oleh** (Dispatcher: Iskandar, Safrinal · HSSE: Dandi, Agus) & **Nama Pengemudi** (tanpa tanda tangan).
+- Tanda tangan di layar = tanda tangan **pembuat** (Dispatcher/HSSE), tertempel di F001, JMP & F003.
+- Tidak ada Review HSSE lagi: diajukan → **Menunggu Approval** (Mandor / Owner / Co-Owner; TTD pejabat ganjil Owner / genap Co-Owner).
+- **Operator** hanya Create Unit Inspection.
