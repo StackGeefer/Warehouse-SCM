@@ -58,5 +58,15 @@ window.MW_USERS = [
   "aiv": "IMhotkC8iZ/r8qjp",
   "ak": "+drBBZDB09jluavsh10ZmZx/Jzwkn2zATaTjq94Ydn03z5aTn5ud3kQha+jILDrq",
   "lid": "5bebcd07d292282e86fe41fde7256b7d3748d31f0ae148a374fc45d095815746"
+ },
+ {
+  "id": "c89bbf5795b387bbb55a50a1cf4e41577574f5829b65e59d207bd068c47646d3",
+  "name": "Operator_Crane",
+  "role": "operator",
+  "salt": "QbYAHbuMsjCy9Jpn/OIapA==",
+  "iv": "NqnNTQ2uHbJ9yZYM",
+  "wk": "Rpz+0MpeyJiqDTWBB/xvz1EkbXhHbNmmBPWuzBoEqU88Ro/yrBGcpA5lKBeIUqHt",
+  "aiv": "p1KNgHpxOoCt6gTz",
+  "ak": "L4FUYY10OLR2RLKgtNQnn8lNWd6iNPqsEKIHcnokjCsszUQjfSlBCugZzb0unr0L"
  }
 ];
