@@ -98,5 +98,15 @@ window.MW_USERS = [
   "wk": "Yv+nU4Gd526s5tCMlH7FSGBbAdjI2xLQ+ezzA+QbOg1N0bINQ5D+gKIsaQR5u1oC",
   "aiv": "78gOu0g4G2IFTQNO",
   "ak": "IPv0R7hqgAznzglbECdqJjOv1FESssbZDO03O2n+HbDqjoZ/GKils3Qn/UsPpoVs"
+ },
+ {
+  "id": "332bafbf90772cfc6d4cb2237f37426713cbaa84013e530f47790157773091b8",
+  "name": "HSSE",
+  "role": "hsse",
+  "salt": "P6HnM5mg0F6JatP2Yq2Jrw==",
+  "iv": "KZG6XHBwllAolS6g",
+  "wk": "YqIqug/gcWqJaMDxbVvF/bR2+/yrFIyeEmzrOQzP6HRpE0+6IagduvL4X6TuRS6f",
+  "aiv": "x/QOVfMyIch+Cllf",
+  "ak": "+FGFhGFxDnfAnHQi2ckfgXFxB8x6hdjPtEG3jF/CoXMr+YyxDNwzpV4rnToxwpUN"
  }
 ];
