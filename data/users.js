@@ -68,5 +68,15 @@ window.MW_USERS = [
   "wk": "Rpz+0MpeyJiqDTWBB/xvz1EkbXhHbNmmBPWuzBoEqU88Ro/yrBGcpA5lKBeIUqHt",
   "aiv": "p1KNgHpxOoCt6gTz",
   "ak": "L4FUYY10OLR2RLKgtNQnn8lNWd6iNPqsEKIHcnokjCsszUQjfSlBCugZzb0unr0L"
+ },
+ {
+  "id": "dfd3a63b7ec24727ee702e8ddeb0023f66352264dc0bf960eb4a76ffb1c8682a",
+  "name": "Operator_HTE",
+  "role": "operator",
+  "salt": "I/TBJTlO/RH6BWZ9oFMGrw==",
+  "iv": "uceA2m5MGLEMBkRY",
+  "wk": "NoKwln5gZg2pWa8szLu7U9OJKWebnmFN68vZ+GyWhT/G9+E10zvD08BwU4zauF19",
+  "aiv": "veLpGde9EyP7v3DW",
+  "ak": "i1fiwKgQunNqVng71yGqxuPOJXoIf2Od0D/ZyW6YEJHeai+AcIkj2b7t1MVzB9Xp"
  }
 ];
