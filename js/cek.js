@@ -982,7 +982,9 @@
       ['Catatan*: Perjalanan diwajibkan menggunakan Journey Management Plan (JMP):', 'a. Perjalanan rutin dengan faktor eskalasi pada tabel 3.', 'b. Perjalanan non rutin baik terjadwal dan/atau tidak terjadwal di luar wilayah kerja'].forEach(function (t) { doc.text(t, L, K.y + 9); K.y += 9.5; });
       if (r.jmpWhy && r.jmpWhy.length) { font(7.5, 'italic'); wrap('Alasan: ' + r.jmpWhy.join('; '), CW).forEach(function (t) { need(10); doc.text(t, L, K.y + 9); K.y += 9.5; }); }
       K.y += 10;
-      signBoxes([{ label: 'Pengemudi', name: h.driver, img: drvImg, date: drvImg ? crDate : '' }, MK, { label: 'Pemilik Pekerjaan', name: apName, img: ap && ap.img, date: apDate }], CW);
+      var PJ = { label: 'Pemilik Pekerjaan', name: apName, img: ap && ap.img, date: apDate };
+      if (r.maker) signBoxes([MK, PJ], 360);
+      else signBoxes([{ label: 'Pengemudi', name: h.driver, img: drvImg, date: drvImg ? crDate : '' }, MK, PJ], CW);
 
       // ---- F002 JMP ----
       if (r.jmpNeed) {
@@ -1029,8 +1031,9 @@
         K.y += 12;
         // Fungsi Pengguna = Owner / Co-Owner yang meng-approve JMP (tanda tangan otomatis)
         var fp = r.jmpStatus === ST.ok ? signs[r.jmpSignerId || r.jmpById] || null : null;
-        signBoxes([{ label: 'Pengemudi', name: h.driver, img: drvImg, date: drvImg ? crDate : '' }, MK,
-          { label: 'Fungsi Pengguna', name: fp ? (fp.full || fp.name) : (r.jmpStatus === ST.ok ? r.jmpBy : ''), img: fp && fp.img, date: r.jmpStatus === ST.ok ? fmtTime(r.jmpAt) : '' }], CW);
+        var FPB = { label: 'Fungsi Pengguna', name: fp ? (fp.full || fp.name) : (r.jmpStatus === ST.ok ? r.jmpBy : ''), img: fp && fp.img, date: r.jmpStatus === ST.ok ? fmtTime(r.jmpAt) : '' };
+        if (r.maker) signBoxes([MK, FPB], 360);
+        else signBoxes([{ label: 'Pengemudi', name: h.driver, img: drvImg, date: drvImg ? crDate : '' }, MK, FPB], CW);
       }
 
       // ---- F003 ----
@@ -1050,16 +1053,19 @@
       row([{ w: CW, t: 'Catatan pembelajaran atau temuan untuk perbaikan', b: 1, fill: DARK, color: [255, 255, 255] }]);
       row([{ w: CW, t: r.lts.cat || ' ' }], { min: 40 });
       var tw = [CW * 0.19, CW * 0.15, CW * 0.16, CW * 0.19, CW * 0.15, CW * 0.16];
-      row(['Nama Pengemudi/ Operator', 'Tanda tangan', 'Tanggal & waktu', 'Nama Pemilik Pekerjaan', 'Tanda tangan', 'Tanggal & waktu'].map(function (t, i) { return { w: tw[i], t: t, b: 1, al: 'center', fill: DARK, color: [255, 255, 255], sz: 7.5 }; }));
+      row([(r.maker ? 'Dibuat oleh (' + r.maker.role + ')' : 'Nama Pengemudi/ Operator'), 'Tanda tangan', 'Tanggal & waktu', 'Nama Pemilik Pekerjaan', 'Tanda tangan', 'Tanggal & waktu'].map(function (t, i) { return { w: tw[i], t: t, b: 1, al: 'center', fill: DARK, color: [255, 255, 255], sz: 7.5 }; }));
       var ySig = K.y;
-      row([{ w: tw[0], t: h.driver, al: 'center' }, { w: tw[1], t: '' }, { w: tw[2], t: crDate, al: 'center', sz: 7.5 }, { w: tw[3], t: apName, al: 'center' }, { w: tw[4], t: '' }, { w: tw[5], t: apDate, al: 'center', sz: 7.5 }], { min: 46 });
-      if (drvImg) { try { pass().placeSign(doc, drvImg, L + tw[0] + tw[1] / 2, ySig + 42, tw[1] - 8, 38); } catch (e) { /* abaikan */ } }
+      row([{ w: tw[0], t: r.maker ? MK.name : h.driver, al: 'center' }, { w: tw[1], t: '' }, { w: tw[2], t: crDate, al: 'center', sz: 7.5 }, { w: tw[3], t: apName, al: 'center' }, { w: tw[4], t: '' }, { w: tw[5], t: apDate, al: 'center', sz: 7.5 }], { min: 46 });
+      var firstImg = r.maker ? MK.img : drvImg;
+      if (firstImg) { try { pass().placeSign(doc, firstImg, L + tw[0] + tw[1] / 2, ySig + 42, tw[1] - 8, 38); } catch (e) { /* abaikan */ } }
       if (ap && ap.img) { try { pass().placeSign(doc, ap.img, L + tw[0] + tw[1] + tw[2] + tw[3] + tw[4] / 2, ySig + 42, tw[4] - 8, 38); } catch (e) { /* abaikan */ } }
       var rw3 = [CW * 0.34, CW * 0.33, CW * 0.33];
+      if (!r.maker) {
       row([(r.maker ? 'Dibuat oleh (' + r.maker.role + ')' : 'Nama Reviewer (HSSE)'), 'Tanda tangan', 'Tanggal & waktu'].map(function (t, i) { return { w: rw3[i], t: t, b: 1, al: 'center', fill: DARK, color: [255, 255, 255], sz: 7.5 }; }));
       var yRv = K.y;
       row([{ w: rw3[0], t: MK.name, al: 'center' }, { w: rw3[1], t: '' }, { w: rw3[2], t: MK.date, al: 'center', sz: 7.5 }], { min: 40 });
       if (MK.img) { try { pass().placeSign(doc, MK.img, L + rw3[0] + rw3[1] / 2, yRv + 37, rw3[1] - 10, 33); } catch (e) { /* abaikan */ } }
+      }
       row([{ w: CW * 0.34, t: 'Pekerjaan dan lokasi yang diperiksa', b: 1, fill: DARK, color: [255, 255, 255] }, { w: CW * 0.66, t: r.lts.lokasi || '' }]);
       }
 
