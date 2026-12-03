@@ -26,6 +26,8 @@
   var KEEP_MONTHS = 24, REMIND_FROM = '2028-01-01', IDXP = DIR + 'index.js';
   // Checklist Perjalanan dibuat & ditandatangani Dispatcher / HSSE (tanpa review), lalu langsung ke approval
   var MAKERS = [['Dispatcher', ['Iskandar', 'Safrinal']], ['HSSE', ['Dandi', 'Agus']]];
+  // Moving Rig: semua armada lewat jalur yang sama -> satu kali isi, hasilnya checklist per kendaraan
+  var GROUP_RE = /^moving\s*rig/i;
 
   // ---------- F004 Pre-Journey Inspection Checklist (Lampiran 6) ----------
   var PJI = [
@@ -226,7 +228,7 @@
       var dur = durHours(f.h);
       if (dur != null) s.g = dur < 1 ? 0 : dur <= 3 ? 1 : dur < 6 ? 2 : dur < 9 ? 3 : 4;
       var pn = parseInt(f.h.penumpang, 10);
-      s.i = f.h.kategori === 'Penumpang' ? (pn > 0 ? 1 : 3) : (pn > 0 ? 2 : 4);
+      s.i = f.group && f.group.trips.length > 1 ? (pn > 0 ? 0 : 1) : f.h.kategori === 'Penumpang' ? (pn > 0 ? 1 : 3) : (pn > 0 ? 2 : 4);
       return s;
     }
     function durHours(h) {
@@ -367,13 +369,15 @@
       if (unit) {
         if (r.createdById === S.user.id || ctx.isOwner()) acts.push('<a class="btn sm" href="#/angber-cek/edit-' + esc(r.id) + '">Edit</a>', '<button class="btn sm danger" data-ck="delete" data-id="' + esc(r.id) + '">Hapus</button>');
       } else {
+      var gPend = r.grp && canApprove() ? allLoaded().filter(function (x) { return x.grp && x.grp.id === r.grp.id && (x.status === ST.pending || x.status === ST.review); }).length : 0;
+      if (gPend > 1 && (r.status === ST.pending || r.status === ST.review)) acts.unshift('<button class="btn sm primary" data-ck="approve-grp" data-id="' + esc(r.grp.id) + '">Approve semua ' + esc(r.grp.program) + ' (' + gPend + ')</button>');
       if ((r.status === ST.pending || r.status === ST.review) && canApprove()) acts.unshift('<button class="btn sm primary" data-ck="approve" data-id="' + esc(r.id) + '">Approve ' + (r.jmpNeed ? 'F001 · JMP · F003' : 'F001 · F003') + '</button><button class="btn sm" data-ck="reject" data-id="' + esc(r.id) + '">Tolak</button>');
       if (r.jmpNeed && r.jmpStatus === ST.pending && r.status === ST.ok && canJmp()) acts.unshift('<button class="btn sm primary" data-ck="approve-jmp" data-id="' + esc(r.id) + '">Approve JMP</button>');
       if (r.status !== ST.ok && (r.createdById === S.user.id || canApprove()) && (canCreateTrip() || canApprove())) acts.push('<a class="btn sm" href="#/angber-cek/edit-' + esc(r.id) + '">Edit</a>');
       if ((r.status !== ST.ok && r.createdById === S.user.id) || canJmp()) acts.push('<button class="btn sm danger" data-ck="delete" data-id="' + esc(r.id) + '" title="Hapus">Hapus</button>');
       }
       var ui = !unit ? unitInsp(r.h.unit, r.date) : null;
-      return '<div class="card cek-card' + (unit ? ' cek-unit' : '') + '"><div class="cek-top"><div><span class="badge ' + (unit ? 'bau' : 'ro') + '">' + (unit ? 'Unit Inspection' : 'Checklist Perjalanan') + '</span> <b class="mono">' + esc(r.no) + '</b> ' + badge(r.status) +
+      return '<div class="card cek-card' + (unit ? ' cek-unit' : '') + '"><div class="cek-top"><div><span class="badge ' + (unit ? 'bau' : 'ro') + '">' + (unit ? 'Unit Inspection' : 'Checklist Perjalanan') + '</span>' + (r.grp ? ' <span class="badge bau">' + esc(r.grp.program) + ' · ' + r.grp.idx + '/' + r.grp.n + '</span>' : '') + ' <b class="mono">' + esc(r.no) + '</b> ' + badge(r.status) +
         (unit ? '' : r.jmpNeed ? ' <span class="badge ' + (r.jmpStatus === ST.ok ? 'ok' : 'warn') + '">JMP ' + (r.jmpStatus === ST.ok ? 'disetujui' : 'wajib') + '</span>' : ' <span class="badge">JMP tidak wajib</span>') +
         '<div class="cek-veh"><b>' + esc(r.h.unit) + '</b> ' + esc(r.h.nopol || '') + ' <span class="muted">' + esc(r.h.jenis || '') + '</span></div>' +
         '<div class="small">' + esc(dmy(r.date)) + (unit ? '' : ' · ' + esc(r.h.asal || '-') + ' → ' + esc(r.h.tujuan || '-')) + ' · ' + (unit ? 'Operator/Pengemudi' : 'Pengemudi') + ' <b>' + esc(r.h.driver || '-') + '</b></div></div>' +
@@ -411,10 +415,25 @@
       var done = {};
       (C.months[monthOf(C.tripDate)] || []).forEach(function (r) { if (r.tripId && !isUnit(r)) done[r.tripId] = r.no; });
       C.trips = trips;
+      // reservasi Moving Rig dikelompokkan (program + grup reservasi): satu kartu, satu kali isi
+      var groups = {}, single = [];
+      trips.forEach(function (t) {
+        if (GROUP_RE.test(t.program || '')) { var k = t.program + '|' + (t.grp || t.date); (groups[k] = groups[k] || { key: k, program: t.program, trips: [] }).trips.push(t); }
+        else single.push(t);
+      });
+      C.groups = groups;
+      var gCards = Object.keys(groups).sort().map(function (k) {
+        var g = groups[k], nDone = g.trips.filter(function (t) { return done[t.id]; }).length, t0 = g.trips[0];
+        return '<button class="card cek-trip cek-group" data-ck="pick-group" data-id="' + esc(k) + '"' + (nDone === g.trips.length ? ' data-done="1"' : '') + '><div><span class="badge bau">' + esc(g.program) + '</span> <b>' + g.trips.length + ' armada</b></div>' +
+          '<div class="small">' + esc(t0.lokasi || '-') + ' → ' + esc(t0.tujuan || '-') + '</div>' +
+          '<div class="small muted">' + g.trips.map(function (t) { return esc(t.unit); }).join(', ') + '</div>' +
+          '<div class="small" style="color:var(--' + (nDone ? 'warn' : 'brand') + ')">' + (nDone ? 'Sudah ada checklist ' + nDone + '/' + g.trips.length + ' armada' : 'Sekali isi → ' + g.trips.length + ' checklist (per kendaraan)') + '</div></button>';
+      }).join('');
+      trips = single;
       v.innerHTML = '<div class="card card-pad"><div class="toolbar"><a class="btn sm" href="#/angber-cek" data-ck="back">← Daftar</a><h3 style="margin:0">Create Checklist — pilih armada yang jalan</h3></div>' +
         '<p class="small muted">Checklist perjalanan (F001, F003 &amp; JMP bila wajib) dibuat saat unit akan jalan — pilih dari <b>Reservasi / Riwayat Armada</b> yang dibuat Mandor (termasuk perjalanan non-rutin).</p>' +
         '<label class="fleet-fld" style="max-width:220px"><span>Tanggal</span><input class="input" type="date" id="ckTripDate" value="' + esc(C.tripDate) + '"></label></div>' +
-        (trips.length ? '<div class="cek-trips">' + trips.map(function (t) {
+        ((trips.length || gCards) ? '<div class="cek-trips">' + gCards + trips.map(function (t) {
           return '<button class="card cek-trip" data-ck="pick" data-id="' + esc(t.id) + '"' + (done[t.id] ? ' data-done="1"' : '') + '><div><b>' + esc(t.unit) + '</b> ' + esc(t.nopol || '') + ' <span class="muted small">' + esc(t.jenis || '') + '</span></div>' +
             '<div class="small">' + esc(t.lokasi || '-') + ' → ' + esc(t.tujuan || '-') + '</div><div class="small muted">Driver ' + esc(t.driver || '-') + (t.helper ? ' · Helper ' + esc(t.helper) : '') + ' · ' + esc(t.fungsi || '') + ' · ' + esc(t.barang || '') + '</div>' +
             (done[t.id] ? '<div class="small" style="color:var(--warn)">Sudah ada checklist ' + esc(done[t.id]) + '</div>' : '') + '</button>';
@@ -493,7 +512,7 @@
       var MK = '<div class="card card-pad cek-sec cek-maker"><div class="cek-grid">' +
         '<div class="fleet-fld"><span>Dibuat oleh (Dispatcher / HSSE) *</span><select class="select" data-ckf="maker">' + (mk.name ? '' : '<option value="" selected>— pilih —</option>') +
         MAKERS.map(function (g) { return '<optgroup label="' + g[0] + '">' + g[1].map(function (n) { var v = g[0] + '|' + n; return '<option value="' + esc(v) + '"' + (mk.role === g[0] && mk.name === n ? ' selected' : '') + '>' + esc(n) + ' — ' + g[0] + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></div>' +
-        '<div class="fleet-fld"><span>Nama Pengemudi *</span>' + driverSel(f) + '</div></div>' +
+        (f.group ? '<div class="fleet-fld"><span>Pengemudi</span><input class="input" disabled value="Per kendaraan — dari reservasi (' + f.group.trips.length + ' armada)"></div>' : '<div class="fleet-fld"><span>Nama Pengemudi *</span>' + driverSel(f) + '</div>') + '</div>' +
         '<div class="small muted" style="margin-top:6px">Pengemudi tidak perlu tanda tangan — tanda tangan oleh Dispatcher / HSSE pembuat di bagian F.</div></div>';
       var A = '<div class="card card-pad cek-sec"><h4 class="section-title">A. Data Kendaraan &amp; Perjalanan <span class="small muted">(otomatis dari Riwayat Armada — bisa disesuaikan)</span></h4><div class="cek-grid">' +
         fld('No. Kendaraan / Unit', inp('h.unit', h.unit)) + fld('No. Polisi', inp('h.nopol', h.nopol)) + fld('Jenis / Merk kendaraan', inp('h.jenis', h.jenis)) +
@@ -510,7 +529,17 @@
         fld('Wilayah perjalanan', sel('h.wilayah', h.wilayah, [['Dalam', 'Di dalam wilayah kerja'], ['Luar', 'Di luar wilayah kerja']])) +
         fld('Rute perjalanan yang akan dilalui', inp('h.rute', h.rute, 'mis. Gudang Rantau – Jl. Lintas – SP XII'), 'wide') +
         '</div></div>';
-      var UIbox = legacy ? '' : '<div class="card card-pad cek-sec cek-daily ' + (ui ? 'ok' : 'warn') + '"><b>F004 Unit Inspection ' + esc(h.unit) + ' tanggal ' + esc(dmy(f.date)) + ':</b> ' +
+      if (f.group) {
+        var GRP = '<div class="card card-pad cek-sec"><h4 class="section-title">' + esc(f.group.program) + ' — ' + f.group.trips.length + ' armada <span class="small muted">(sekali isi; saat diajukan otomatis jadi ' + f.group.trips.length + ' checklist, satu per kendaraan)</span></h4>' +
+          '<div class="table-wrap"><table class="grid"><thead><tr><th>Unit</th><th>No. Polisi</th><th>Jenis</th><th>Pengemudi</th><th>Helper</th><th>Unit Inspection hari itu</th></tr></thead><tbody>' +
+          f.group.trips.map(function (t) {
+            var u = unitInsp(t.unit, f.date), pu = u ? pjiSummary(u.pji) : null;
+            return '<tr><td><b>' + esc(t.unit) + '</b></td><td>' + esc(t.nopol || '') + '</td><td>' + esc(t.jenis || '') + '</td><td>' + esc(t.driver || '-') + '</td><td>' + esc(t.helper || '-') + '</td><td>' +
+              (u ? '<span style="color:var(--' + (pu.t ? 'bad' : 'ok') + ')">' + esc(u.no) + (pu.t ? ' · ' + pu.t + ' tidak' : ' · layak') + '</span>' : '<span style="color:var(--warn)">belum ada</span>') + '</td></tr>';
+          }).join('') + '</tbody></table></div></div>';
+        view().__grp = GRP;
+      }
+      var UIbox = f.group ? '' : legacy ? '' : '<div class="card card-pad cek-sec cek-daily ' + (ui ? 'ok' : 'warn') + '"><b>F004 Unit Inspection ' + esc(h.unit) + ' tanggal ' + esc(dmy(f.date)) + ':</b> ' +
         (ui ? esc(ui.no) + ' · ' + esc(ui.status) + ' · ' + ps.y + '/' + ps.n + ' baik' + (ps.t ? ', <b>' + ps.t + ' tidak</b>' : '') : 'belum ada — buat dulu lewat <a href="#/angber-cek/unit">Create Unit Inspection</a> (wajib setiap hari).') + '</div>';
       var B = legacy ? pjiHtml(f, 'B. ') : '';
       // C. F001
@@ -546,7 +575,7 @@
         D += '<div class="cek-risk risk-' + jt.cat.toLowerCase() + '">Jumlah nilai risiko <b>' + jt.total + '</b> (' + jt.n + '/12 dinilai) — kategori <b>' + jt.cat.toUpperCase() + '</b>' +
           '<div class="small">' + (jt.cat === 'Rendah' ? 'Otorisasi kendaraan berat: Site Controller (SC) · kendaraan penumpang: Assistant Manager/Setara.' : 'Otorisasi kendaraan berat: Field Manager / General Manager · kendaraan penumpang: ' + (jt.cat === 'Tinggi' ? 'Manager Lini Fungsi Pengguna' : 'Assistant Manager/Setara') + '. Langkah mitigasi harus diidentifikasi.') + '</div></div>' +
           '<div class="small muted" style="margin:12px 0 6px">Langkah Mitigasi</div><div class="cek-grid">' +
-          fld('1. Inspeksi kondisi kendaraan', '<input class="input" disabled value="' + (!ps ? 'Belum ada Unit Inspection hari ini' : ps.t ? 'Tidak Layak (' + ps.t + ' butir F004 Tidak)' : 'Layak (dari F004)') + '">') +
+          fld('1. Inspeksi kondisi kendaraan', '<input class="input" disabled value="' + (f.group ? 'Per kendaraan — lihat kolom Unit Inspection di daftar armada' : !ps ? 'Belum ada Unit Inspection hari ini' : ps.t ? 'Tidak Layak (' + ps.t + ' butir F004 Tidak)' : 'Layak (dari F004)') + '">') +
           fld('2. Jarak aman berdasarkan kepadatan jalan', sel('jmp.mit.jarakAman', f.jmp.mit.jarakAman, [['', '— pilih —'], 'Lancar', 'Tidak Lancar/macet'])) +
           fld('4. Pengemudi cadangan', sel('jmp.mit.cadangan', f.jmp.mit.cadangan, ['Tidak Perlu', 'Perlu'])) +
           fld('5. Langkah mitigasi lainnya (bila ada)', inp('jmp.mit.lain', f.jmp.mit.lain), 'wide') + '</div>' +
@@ -567,7 +596,8 @@
         '<div class="cek-sign-wrap"><canvas id="ckSign" width="600" height="200"></canvas>' + (f.sign ? '<img class="cek-sign-old" src="' + f.sign + '" alt="Tanda tangan">' : '') + '</div>' +
         '<div class="toolbar"><button class="btn sm" data-ck="sign-clear">Hapus tanda tangan</button><span class="small muted">' + esc(mk.name ? mk.name + ' (' + mk.role + ')' : 'pilih nama pembuat di atas') + '</span></div></div>';
       var foot = footHtml(f, need.length);
-      view().innerHTML = head + MK + A + UIbox + B + C1 + D + E + F + foot;
+      if (f.group) A = A.replace(/<label class="fleet-fld"><span>(No\. Kendaraan \/ Unit|No\. Polisi|Jenis \/ Merk kendaraan)<\/span>[\s\S]*?<\/label>/g, '');
+      view().innerHTML = head + MK + (f.group ? view().__grp : '') + A + UIbox + B + C1 + D + E + F + foot;
       initSign();
       saveDraft();
     }
@@ -665,7 +695,7 @@
 
     function validate(f) {
       var miss = [];
-      if (!f.h.unit || !f.h.driver) miss.push('Unit & nama ' + (isUnit(f) ? 'operator/pengemudi' : 'pengemudi'));
+      if (!f.group && (!f.h.unit || !f.h.driver)) miss.push('Unit & nama ' + (isUnit(f) ? 'operator/pengemudi' : 'pengemudi'));
       if (hasPji(f)) {
         var ps = pjiSummary(f.pji);
         if (ps.blank) miss.push('F004: ' + ps.blank + ' butir belum dijawab');
@@ -700,6 +730,31 @@
       loading('Menyimpan…');
       try {
         var id = f.id || ('CK' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)), no = f.no;
+        if (f.group && !f.id) {
+          var gid = 'G' + Date.now().toString(36), ids = [], nos = [];
+          var grpInfo = { id: gid, program: f.group.program, n: f.group.trips.length };
+          delete body.group;
+          await save(m, function (list) {
+            var seq = list.filter(function (x) { return String(x.no || '').indexOf('CHK-') === 0; }).reduce(function (a, x) { var n = +String(x.no || '').split('-').pop(); return n > a ? n : a; }, 0);
+            f.group.trips.forEach(function (t, i) {
+              var rid = 'CK' + Date.now().toString(36) + i + Math.random().toString(36).slice(2, 5), rno = 'CHK-' + m.slice(2, 4) + m.slice(5, 7) + '-' + String(++seq).padStart(3, '0');
+              ids.push(rid); nos.push(rno);
+              var rec = clone(body);
+              rec.tripId = t.id;
+              rec.trip = { no: t.no || '', program: t.program || '', unit: t.unit || '', jenis: t.jenis || '', fungsi: t.fungsi || '', user: t.user || '', barang: t.barang || '', tonase: t.tonase == null ? '' : t.tonase };
+              rec.h.unit = t.unit || ''; rec.h.nopol = t.nopol || ''; rec.h.jenis = t.jenis || ''; rec.h.driver = t.driver || ''; rec.h.dept = deptFor({ jenis: t.jenis, unit: t.unit });
+              rec.grp = Object.assign({ idx: i + 1 }, grpInfo);
+              list.push(Object.assign(rec, { id: rid, no: rno, status: ST.pending, jmpStatus: rec.jmpNeed ? ST.pending : null, createdBy: me(), createdById: S.user.id, createdAt: at }));
+            });
+            return list;
+          }, 'Checklist Inspection: ajukan ' + f.group.program + ' ' + f.group.trips.length + ' armada ' + f.date + ' (' + me() + ')',
+          function (T) { ids.forEach(function (x) { if (sign) T[x] = sign; }); });
+          clearDraft('trip');
+          C.form = null; C.filt = canApprove() ? ST.pending : 'Semua'; C.month = null;
+          toast(f.group.program + ': ' + ids.length + ' checklist dibuat (' + nos[0] + ' – ' + nos[nos.length - 1] + ') — menunggu approval');
+          location.hash = '#/angber-cek';
+          return;
+        }
         await save(m, function (list) {
           if (f.id) {
             return list.map(function (x) {
@@ -787,6 +842,32 @@
           });
         }, 'Checklist Inspection: approve ' + r.no + ' (' + me() + ')');
         toast(r.no + (r.jmpNeed ? ' + JMP' : '') + ' disetujui — TTD ' + (pj.sg.full || pj.sg.name) + ' tertempel');
+        renderList();
+      } catch (e) { toast('Gagal: ' + e.message, true); }
+      finally { loading(false); }
+    }
+    async function approveGroup(gid) {
+      var recs = allLoaded().filter(function (x) { return x.grp && x.grp.id === gid && (x.status === ST.pending || x.status === ST.review); });
+      if (!recs.length) return;
+      await pass().load().catch(function () {});
+      var pj = pejabat(recs[0].date, (pass().signs() || { users: {} }).users);
+      if (!pj) { toast('Tanda tangan Owner / Co-Owner belum diatur (Pengaturan → Tanda tangan & profil penyetuju)', true); return; }
+      var day = +recs[0].date.slice(8, 10);
+      if (!confirm('Approve semua ' + recs[0].grp.program + ' (' + dmy(recs[0].date) + ') — ' + recs.length + ' checklist?\n' + recs.map(function (r) { return r.no + ' · ' + r.h.unit + ' · ' + (r.h.driver || '-'); }).join('\n') +
+        (recs[0].jmpNeed ? '\n\nJMP ikut disetujui sekaligus.' : '') + '\n\nTanda tangan yang tertempel: ' + (pj.sg.full || pj.sg.name) + ' (tanggal ' + day + ' — ' + (day % 2 ? 'ganjil → Owner' : 'genap → Co-Owner') + ').')) return;
+      loading('Approve ' + recs.length + ' checklist…');
+      try {
+        var at = new Date().toISOString(), ids = {};
+        recs.forEach(function (r) { ids[r.id] = 1; });
+        await save(monthOf(recs[0].date), function (list) {
+          return list.map(function (x) {
+            if (!ids[x.id] || (x.status !== ST.pending && x.status !== ST.review)) return x;
+            var nx = Object.assign({}, x, { status: ST.ok, approvedBy: me(), approvedById: S.user.id, approvedAt: at, signerId: pj.id, signerName: pj.sg.full || pj.sg.name });
+            if (x.jmpNeed) Object.assign(nx, { jmpStatus: ST.ok, jmpBy: me(), jmpById: S.user.id, jmpAt: at, jmpSignerId: pj.id });
+            return nx;
+          });
+        }, 'Checklist Inspection: approve ' + recs[0].grp.program + ' ' + recs.length + ' checklist (' + me() + ')');
+        toast(recs.length + ' checklist ' + recs[0].grp.program + ' disetujui — TTD ' + (pj.sg.full || pj.sg.name));
         renderList();
       } catch (e) { toast('Gagal: ' + e.message, true); }
       finally { loading(false); }
@@ -1290,6 +1371,20 @@
         C.form = blankUnit(un, C.unitDate); drawForm(); window.scrollTo(0, 0);
       }
       else if (act === 'refresh') { C.months = {}; renderList(true); }
+      else if (act === 'approve-grp') approveGroup(id);
+      else if (act === 'pick-group') {
+        var g = (C.groups || {})[id]; if (!g) return;
+        var mon = C.months[monthOf(C.tripDate)] || [], has = {};
+        mon.forEach(function (r) { if (r.tripId && !isUnit(r)) has[r.tripId] = 1; });
+        var todo = g.trips.filter(function (t) { return !has[t.id]; });
+        if (!todo.length) { if (!confirm('Semua armada ' + g.program + ' sudah punya checklist. Buat lagi untuk semua (mis. shift berikutnya)?')) return; todo = g.trips; }
+        else if (todo.length < g.trips.length && !confirm(g.program + ': ' + (g.trips.length - todo.length) + ' armada sudah punya checklist. Buat untuk ' + todo.length + ' armada sisanya?')) return;
+        C.form = blankForm(todo[0]);
+        C.form.group = { program: g.program, trips: todo.map(function (t) { return { id: t.id, no: t.no, program: t.program, unit: t.unit, nopol: t.nopol, jenis: t.jenis, driver: t.driver, helper: t.helper, fungsi: t.fungsi, user: t.user, barang: t.barang, tonase: t.tonase }; }) };
+        C.form.h.unit = g.program; C.form.h.nopol = ''; C.form.h.jenis = todo.length + ' armada'; C.form.h.driver = '';
+        C.form.h.penumpang = String(todo.filter(function (t) { return t.helper; }).length ? 1 : 0);
+        drawForm(); window.scrollTo(0, 0);
+      }
       else if (act === 'pick') {
         var t = (C.trips || []).filter(function (x) { return x.id === id; })[0]; if (!t) return;
         if (a.getAttribute('data-done') && !confirm('Armada ini sudah punya checklist. Buat checklist lagi (mis. shift berikutnya)?')) return;
