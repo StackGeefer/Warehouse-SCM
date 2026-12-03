@@ -238,12 +238,33 @@
 
     // ---------- form baru dari Riwayat Armada ----------
     // Unit Inspection (F004): wajib setiap hari untuk setiap unit, jalan atau tidak
+    // Divisi selalu SCM; Departemen Angkutan Berat, khusus Forklift = Warehouse
+    function deptFor(h) { return /forklift/i.test(h.jenis || '') || /^FL[-\s]?\d/i.test(h.unit || '') ? 'Warehouse' : 'Angkutan Berat'; }
+    // Unit Inspection terakhir unit ini sebelum tanggal tsb (untuk melanjutkan isian kemarin)
+    function lastUnitInsp(unit, date) {
+      var hit = null;
+      Object.keys(C.months).forEach(function (m) {
+        (C.months[m] || []).forEach(function (r) {
+          if (isUnit(r) && r.h.unit === unit && r.date < date && r.status !== ST.no && (!hit || r.date > hit.date || (r.date === hit.date && r.createdAt > hit.createdAt))) hit = r;
+        });
+      });
+      return hit;
+    }
     function blankUnit(u, date) {
-      return {
+      var f = {
         id: null, type: 'unit', date: date || today(),
-        h: { unit: u.id || '', nopol: u.nopol || '', jenis: u.type || '', kategori: 'Berat', driver: u.driver || '', divisi: '', dept: '' },
+        h: { unit: u.id || '', nopol: u.nopol || '', jenis: u.type || '', kategori: 'Berat', driver: u.driver || '', divisi: 'SCM', dept: '' },
         pji: { a: {}, k: {}, cat: '' }
       };
+      f.h.dept = deptFor(f.h);
+      // centang Ya / Tidak / N/A & keterangan dari inspeksi terakhir ikut terisi -> operator tinggal update
+      var prev = lastUnitInsp(f.h.unit, f.date);
+      if (prev) {
+        f.pji.a = clone(prev.pji.a || {}); f.pji.k = clone(prev.pji.k || {});
+        if (prev.h.driver) f.h.driver = prev.h.driver;
+        f.carry = { no: prev.no, date: prev.date };
+      }
+      return f;
     }
     function blankForm(trip) {
       var t = trip || {};
@@ -253,7 +274,7 @@
         trip: t.id ? { no: t.no || '', program: t.program || '', unit: t.unit || '', jenis: t.jenis || '', fungsi: t.fungsi || '', user: t.user || '', barang: t.barang || '', tonase: t.tonase == null ? '' : t.tonase } : null,
         h: {
           unit: t.unit || '', nopol: t.nopol || '', jenis: t.jenis || '', kategori: 'Berat', driver: t.driver || '', kontrak: '',
-          divisi: t.fungsi || '', dept: t.user || '', asal: t.lokasi || '', tujuan: t.tujuan || '',
+          divisi: 'SCM', dept: deptFor({ jenis: t.jenis, unit: t.unit }), asal: t.lokasi || '', tujuan: t.tujuan || '',
           muatan: [t.barang, t.tonase != null && t.tonase !== '' ? t.tonase + ' ton' : ''].filter(Boolean).join(' · '),
           penumpang: String(helpers), tglBerangkat: t.date || today(), jamBerangkat: nowHM(), tglTiba: t.date || today(), jamTiba: '',
           cuaca: 'Cerah', surat: 'Lengkap', jenisPerjalanan: 'Rutin', wilayah: 'Dalam', rute: ''
@@ -414,7 +435,7 @@
       C.unitDate = C.unitDate || today();
       v.innerHTML = '<div class="card card-pad muted">Memuat daftar armada…</div>';
       var units = [];
-      try { units = ((await ctx.fleet().loadMaster()).units || []); await loadMonth(monthOf(C.unitDate), true); }
+      try { units = ((await ctx.fleet().loadMaster()).units || []); await Promise.all([loadMonth(monthOf(C.unitDate), true), loadMonth(prevMonth(monthOf(C.unitDate)))]); }
       catch (e) { v.innerHTML = '<div class="card card-pad"><b>Gagal memuat</b><div class="small muted">' + esc(e.message) + '</div></div>'; return; }
       C.units = units;
       v.innerHTML = '<div class="card card-pad"><div class="toolbar"><a class="btn sm" href="#/angber-cek" data-ck="back">← Daftar</a><h3 style="margin:0">Create Unit Inspection — pilih unit</h3></div>' +
@@ -478,7 +499,7 @@
         fld('No. Kendaraan / Unit', inp('h.unit', h.unit)) + fld('No. Polisi', inp('h.nopol', h.nopol)) + fld('Jenis / Merk kendaraan', inp('h.jenis', h.jenis)) +
         fld('Kategori kendaraan', sel('h.kategori', h.kategori, [['Berat', 'Kendaraan Berat'], ['Penumpang', 'Kendaraan Penumpang']])) +
         fld('No. Kontrak Pengemudi', inp('h.kontrak', h.kontrak, 'opsional')) +
-        fld('Divisi', inp('h.divisi', h.divisi)) + fld('Departemen / User', inp('h.dept', h.dept)) +
+        fld('Divisi', inp('h.divisi', h.divisi)) + fld('Departemen', inp('h.dept', h.dept)) +
         fld('Tempat asal', inp('h.asal', h.asal)) + fld('Tujuan perjalanan', inp('h.tujuan', h.tujuan)) +
         fld('Muatan / beban', inp('h.muatan', h.muatan)) + fld('Jumlah penumpang', inp('h.penumpang', h.penumpang, '0', 'number')) +
         fld('Tanggal berangkat', inp('h.tglBerangkat', h.tglBerangkat, '', 'date')) + fld('Waktu berangkat', inp('h.jamBerangkat', h.jamBerangkat, '', 'time')) +
@@ -593,7 +614,8 @@
       var A = '<div class="card card-pad cek-sec"><h4 class="section-title">A. Data Unit</h4><div class="cek-grid">' +
         fld('Tanggal inspeksi', inp('date', f.date, '', 'date')) + fld('No. Kendaraan / Unit', inp('h.unit', h.unit)) + fld('No. Polisi', inp('h.nopol', h.nopol)) +
         fld('Jenis / Merk kendaraan', inp('h.jenis', h.jenis)) + '<div class="fleet-fld"><span>Operator / Pengemudi</span>' + driverSel(f) + '</div>' +
-        fld('Divisi', inp('h.divisi', h.divisi, 'opsional')) + fld('Departemen', inp('h.dept', h.dept, 'opsional')) + '</div></div>';
+        fld('Divisi', inp('h.divisi', h.divisi)) + fld('Departemen', inp('h.dept', h.dept)) + '</div>' +
+        (f.carry ? '<div class="cek-daily ok card-pad" style="margin-top:10px;border-radius:10px"><b>Diisi otomatis dari Unit Inspection terakhir ' + esc(f.carry.no) + ' (' + esc(dmy(f.carry.date)) + ')</b> — centang &amp; keterangan kemarin sudah terisi, tinggal update yang berubah (kerusakan baru / sudah diperbaiki).</div>' : '') + '</div>';
       var SG = '<div class="card card-pad cek-sec"><h4 class="section-title">C. Tanda Tangan Operator / Pengemudi <span class="small muted">(wajib — tertempel di F004 sebagai Yang Memeriksa)</span></h4>' +
         '<div class="cek-sign-wrap"><canvas id="ckSign" width="600" height="200"></canvas>' + (f.sign ? '<img class="cek-sign-old" src="' + f.sign + '" alt="Tanda tangan">' : '') + '</div>' +
         '<div class="toolbar"><button class="btn sm" data-ck="sign-clear">Hapus tanda tangan</button><span class="small muted">' + esc(h.driver || 'Operator / Pengemudi') + '</span></div></div>';
