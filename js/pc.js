@@ -24,6 +24,7 @@
   var FIELDS = ['q', 'k', 'nb', 'ket'];
   var KSHORT = { A: 'Baik', B: 'Baru-fix', C: 'Rusak-fix', D: 'Salvage', E: 'FUPP' };
   var POLL_MS = 5000, POLL_STATIC_MS = 12000;
+  var QR_ICO = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" style="vertical-align:-3px"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="4" height="4" rx=".5"/><rect x="13" y="13" width="4" height="4" rx=".5"/><path d="M13 7h4v2M7 15v2h2"/></svg>';
 
   root.PcModule = function (ctx) {
     var S = ctx.S, esc = ctx.esc, toast = ctx.toast, loading = ctx.loading;
@@ -118,7 +119,7 @@
       var mats = S.idx ? S.idx.mats : new Map(), base = P.base ? P.base.map : {}, seen = {}, found = [], unknown = [];
       String(text || '').toUpperCase().split(/[^A-Z0-9]+/).forEach(function (t) {
         if (!t || seen[t]) return;
-        var known = mats.has(t) || has(base, t);
+        var known = !!mats.get(t) || has(base, t);
         if (!known && !/^[A-Z]\d{9}$/.test(t)) return; // bukan pola KIMAP & tidak ada di data
         seen[t] = 1;
         (known ? found : unknown).push(t);
@@ -307,8 +308,9 @@
         '<div class="small muted">' + fmtDate(meta.date) + ' · dibuat ' + esc(meta.by || '') + (c.baseName ? ' · base ' + esc(c.baseName) : (c.sapDate ? ' · data SAP ' + fmtDate(c.sapDate) : '')) + '</div></div>' +
         (open ? '<span class="badge warn">Berjalan</span>' : '<span class="badge ok">Selesai</span>') + '</div>' +
         '<div class="pc-prog"><div><b id="pcDone">' + k.done + '</b> / ' + k.n + ' dihitung' + (sap ? ' · <span id="pcSel">' + k.sel + '</span> selisih' : '') + '</div><div class="progress"><i id="pcBar" style="width:' + pct + '%"></i></div></div>' +
-        '<div class="toolbar" style="margin-top:10px"><input class="input" id="pcQ" placeholder="Cari KIMAP / deskripsi / bin…" style="flex:1;min-width:200px" value="' + esc(P.q) + '">' +
-        tabs.map(function (t) { return '<span class="chip-toggle' + (P.filt === t ? ' on' : '') + '" data-pc="filt" data-v="' + t + '">' + t + '</span>'; }).join('') +
+        '<div class="toolbar" style="margin-top:10px"><div class="pc-find"><input class="input" id="pcQ" placeholder="Cari KIMAP / deskripsi / bin…" value="' + esc(P.q) + '">' +
+        '<button class="btn primary pc-scan-btn" data-pc="scan" title="Scan QR label KIMAP dengan kamera">' + QR_ICO + ' Scan QR</button>' +
+        '<select class="select pc-filt" id="pcFilt" aria-label="Tampilkan">' + tabs.map(function (t) { return '<option' + (P.filt === t ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select></div>' +
         (sap ? '<button class="btn sm" data-pc="excel">Download Excel</button>' : '') +
         (mg ? (open ? '<button class="btn sm" data-pc="add">+ Tambah KIMAP</button><button class="btn sm success" data-pc="close">Tandai Selesai</button>' : '<button class="btn sm" data-pc="reopen">Buka lagi</button>') +
           '<button class="btn sm danger" data-pc="delete">Hapus</button>' : '') + '</div>' +
@@ -463,6 +465,273 @@
       document.body.appendChild(ov);
     }
 
+    // ---------- Scan QR label KIMAP ----------
+    // Kamera HP membaca QR di label (isi QR boleh KIMAP saja atau teks lengkap "deskripsi + KIMAP + bin").
+    // KIMAP lama / baru sama-sama dikenali (padanan migrasi). Setelah terbaca -> form isian cepat:
+    // Qty Aktual + Kondisi (+ keterangan). Qty 0 = Hilang, kondisi tidak perlu diisi.
+    var SC = null;
+    function loadJsQR() {
+      if (root.jsQR) return Promise.resolve(root.jsQR);
+      return new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = 'vendor/jsQR.js';
+        s.onload = function () { root.jsQR ? resolve(root.jsQR) : reject(new Error('Pembaca QR gagal dimuat')); };
+        s.onerror = function () { reject(new Error('Pembaca QR gagal dimuat — cek koneksi')); };
+        document.head.appendChild(s);
+      });
+    }
+    async function nativeDetector() {
+      try {
+        if (!('BarcodeDetector' in root)) return null;
+        var f = await root.BarcodeDetector.getSupportedFormats();
+        return f.indexOf('qr_code') >= 0 ? new root.BarcodeDetector({ formats: ['qr_code'] }) : null;
+      } catch (e) { return null; }
+    }
+    // baca QR dari video / gambar; kembalikan teks atau null
+    async function decodeFrom(src, w, h, thorough) {
+      if (SC && SC.det) {
+        try { var r = await SC.det.detect(src); if (r && r.length) return r[0].rawValue || ''; } catch (e) { /* lanjut ke jsQR */ }
+        if (!thorough) return null;
+      }
+      var jsQR = root.jsQR || await loadJsQR();
+      var cv = (SC && SC.cv) || document.createElement('canvas'); if (SC) SC.cv = cv;
+      function at(sx, sy, sw, sh, max, inv) {
+        var sc = Math.min(1, max / Math.max(sw, sh)), cw = Math.max(1, Math.round(sw * sc)), ch = Math.max(1, Math.round(sh * sc));
+        cv.width = cw; cv.height = ch;
+        var g = cv.getContext('2d', { willReadFrequently: true });
+        g.drawImage(src, sx, sy, sw, sh, 0, 0, cw, ch);
+        var r = jsQR(g.getImageData(0, 0, cw, ch).data, cw, ch, { inversionAttempts: inv });
+        return r && r.data ? r.data : null;
+      }
+      // jsQR peka ukuran: kamera = ganti-ganti skala tiap frame; foto = coba beberapa skala & potongan
+      if (!thorough) { var SZ = [720, 960, 560]; SC.k = ((SC.k || 0) + 1) % SZ.length; return at(0, 0, w, h, SZ[SC.k], 'dontInvert'); }
+      var tries = [[0, 0, w, h]], i, j, t;
+      if (h > w * 1.15) tries.push([0, 0, w, h * 0.55], [0, h * 0.45, w, h * 0.55], [0, h * 0.25, w, h * 0.5]);
+      else if (w > h * 1.15) tries.push([0, 0, w * 0.55, h], [w * 0.45, 0, w * 0.55, h], [w * 0.25, 0, w * 0.5, h]);
+      var sizes = [1000, 800, 1400, 600, 1800];
+      for (j = 0; j < sizes.length; j++) for (i = 0; i < tries.length; i++) {
+        t = tries[i];
+        var r = at(t[0], t[1], t[2], t[3], sizes[j], 'attemptBoth');
+        if (r) return r;
+      }
+      return null;
+    }
+    // KIMAP dari teks QR: utamakan kode yang ada di daftar check ini (lama/baru), lalu kode yang dikenal di data SAP
+    function itemFor(code) {
+      if (!P.cur || !code) return null;
+      var x = findItem(code); if (x) return x;
+      var cf = S.idx && S.idx.codesOf;
+      if (!cf) return null;
+      var codes = cf(code);
+      for (var i = 0; i < codes.length; i++) { x = findItem(codes[i]); if (x) return x; }
+      return P.cur.items.filter(function (it) { return cf(it.m).indexOf(code) >= 0; })[0] || null;
+    }
+    function codeFromText(text) {
+      var toks = String(text || '').toUpperCase().split(/[^A-Z0-9]+/).filter(function (t) { return t.length >= 6; });
+      var i, x;
+      for (i = 0; i < toks.length; i++) { x = itemFor(toks[i]); if (x) return { code: toks[i], x: x }; }
+      var mats = S.idx ? S.idx.mats : null;
+      for (i = 0; i < toks.length; i++) if (mats && mats.has(toks[i])) return { code: toks[i], x: null };
+      for (i = 0; i < toks.length; i++) if (/^[A-Z]\d{9}$/.test(toks[i])) return { code: toks[i], x: null };
+      return null;
+    }
+    function scanMsg(html, kind) {
+      var el = SC && SC.ov.querySelector('.pc-scan-msg');
+      if (el) { el.innerHTML = html; el.className = 'pc-scan-msg' + (kind ? ' ' + kind : ''); }
+    }
+    async function openScanner(skip) {
+      if (!P.cur) return;
+      closeScanner(); closeEntry();
+      var ov = document.createElement('div');
+      ov.className = 'pc-scan-ov';
+      ov.innerHTML = '<div class="pc-scan-box" role="dialog" aria-label="Scan QR KIMAP">' +
+        '<div class="pc-scan-head"><b>' + QR_ICO + ' Scan QR KIMAP</b><button class="btn sm" data-sc="close" aria-label="Tutup">✕</button></div>' +
+        '<div class="pc-scan-cam"><video playsinline muted autoplay></video><div class="pc-scan-frame"><i></i></div></div>' +
+        '<div class="pc-scan-msg">Membuka kamera…</div>' +
+        '<div class="pc-scan-alt"><label class="btn sm">Foto QR<input type="file" accept="image/*" capture="environment" hidden data-sc="file"></label>' +
+        '<input class="input" id="pcScanCode" placeholder="atau ketik KIMAP" autocomplete="off"><button class="btn sm" data-sc="manual">Cari</button></div></div>';
+      document.body.appendChild(ov);
+      SC = { ov: ov, video: ov.querySelector('video'), on: true, stream: null, det: null, cv: null, t: null, skip: skip || null, skipUntil: Date.now() + 6000 };
+      var me0 = SC;
+      ov.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-sc]'); var a = b && b.getAttribute('data-sc');
+        if (e.target === ov || a === 'close') closeScanner();
+        else if (a === 'manual') manualCode();
+        else if (a === 'again') { SC.skip = null; resumeScan(); }
+        else if (a === 'add') addFromScan(b.getAttribute('data-code'));
+      });
+      ov.querySelector('[data-sc="file"]').addEventListener('change', function (e) { var f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) scanFile(f); });
+      ov.querySelector('#pcScanCode').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); manualCode(); } });
+      SC.det = await nativeDetector();
+      if (!SC.det) loadJsQR().catch(function (e) { scanMsg(esc(e.message), 'bad'); });
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('nosupport');
+        var st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+        if (SC !== me0 || !SC.on) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
+        SC.stream = st; SC.video.srcObject = st;
+        await SC.video.play().catch(function () {});
+        scanMsg('Arahkan kamera ke QR pada label KIMAP');
+        tick();
+      } catch (e) {
+        if (SC !== me0) return;
+        ov.querySelector('.pc-scan-cam').classList.add('off');
+        scanMsg('Kamera tidak bisa dibuka' + (e && e.name === 'NotAllowedError' ? ' (izin kamera ditolak — izinkan kamera untuk website ini di pengaturan browser)' : '') +
+          '. Pakai <b>Foto QR</b> atau ketik KIMAP di bawah.', 'warn');
+      }
+    }
+    function tick() {
+      if (!SC || !SC.on) return;
+      var v = SC.video, me0 = SC;
+      var go = function () { if (SC === me0 && SC.on) SC.t = setTimeout(tick, 200); };
+      if (v.readyState < 2 || !v.videoWidth) { go(); return; }
+      decodeFrom(v, v.videoWidth, v.videoHeight, false).then(function (txt) {
+        if (SC !== me0 || !SC.on) return;
+        // label yang baru saja disimpan masih di depan kamera -> abaikan sebentar
+        if (txt && SC.skip && Date.now() < SC.skipUntil) {
+          var h = codeFromText(txt);
+          if (h && h.x && h.x.m === SC.skip) { scanMsg('<b>' + esc(SC.skip) + '</b> baru saja disimpan — arahkan ke label KIMAP berikutnya.'); go(); return; }
+        }
+        if (txt) onScan(txt); else go();
+      }, go);
+    }
+    function scanFile(file) {
+      if (!SC) return;
+      scanMsg('Membaca QR dari foto…');
+      var url = URL.createObjectURL(file), im = new Image(), me0 = SC;
+      im.onload = function () {
+        decodeFrom(im, im.naturalWidth, im.naturalHeight, true).then(function (txt) {
+          URL.revokeObjectURL(url);
+          if (SC !== me0) return;
+          if (txt) onScan(txt); else scanMsg('QR tidak terbaca di foto. Coba lebih dekat, fokus, dan tidak silau.', 'warn');
+        }, function (e) { URL.revokeObjectURL(url); scanMsg(esc(e.message), 'bad'); });
+      };
+      im.onerror = function () { URL.revokeObjectURL(url); scanMsg('File bukan gambar.', 'bad'); };
+      im.src = url;
+    }
+    function manualCode() {
+      var inp = SC && SC.ov.querySelector('#pcScanCode'); if (!inp || !inp.value.trim()) return;
+      onScan(inp.value);
+    }
+    function pauseCam() { if (SC) { SC.on = false; clearTimeout(SC.t); } }
+    function resumeScan() {
+      if (!SC) return;
+      SC.ov.querySelector('.pc-scan-cam').classList.remove('hit');
+      if (!SC.stream) { scanMsg('Pakai <b>Foto QR</b> atau ketik KIMAP di bawah.', 'warn'); return; }
+      SC.on = true; scanMsg('Arahkan kamera ke QR pada label KIMAP'); tick();
+    }
+    function onScan(txt) {
+      pauseCam();
+      try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) { /* abaikan */ }
+      var hit = codeFromText(txt);
+      SC.ov.querySelector('.pc-scan-cam').classList.add('hit');
+      if (!hit) {
+        scanMsg('QR terbaca, tapi tidak berisi KIMAP:<br><code>' + esc(String(txt).slice(0, 120)) + '</code><div class="pc-scan-act"><button class="btn sm primary" data-sc="again">Scan lagi</button></div>', 'warn');
+        return;
+      }
+      if (hit.x) { afterScan(hit, true); return; }
+      var o = S.idx && S.idx.mats ? S.idx.mats.get(hit.code) : null, open = isOpen(P.cur.meta);
+      scanMsg('<b>' + esc(hit.code) + '</b>' + (o && o.d ? ' — ' + esc(o.d) : '') + '<br>belum ada di daftar Physical Check ini.' +
+        '<div class="pc-scan-act">' + (canManage() && open ? '<button class="btn sm success" data-sc="add" data-code="' + esc(hit.code) + '">+ Tambahkan &amp; isi</button>' : '<span class="small muted">Minta Owner / Co-Owner menambahkan KIMAP ini.</span>') +
+        '<button class="btn sm primary" data-sc="again">Scan lagi</button></div>', 'warn');
+    }
+    function closeScanner() {
+      if (!SC) return;
+      SC.on = false; clearTimeout(SC.t);
+      if (SC.stream) SC.stream.getTracks().forEach(function (t) { t.stop(); });
+      SC.ov.remove(); SC = null;
+    }
+    // KIMAP hasil scan belum ada di daftar -> Owner/Co-Owner bisa langsung menambahkan
+    async function addFromScan(code) {
+      closeScanner();
+      await addCodes(code);
+      var x = itemFor(code);
+      if (x) afterScan({ code: code, x: x }, true);
+    }
+    // hasil scan ditemukan -> form isian (penghitung) atau sorot barisnya (hanya lihat)
+    function afterScan(hit, fromCam) {
+      closeScanner();
+      if (editable()) { openEntry(hit.x, hit.code, fromCam); return; }
+      P.q = hit.x.m; P.filt = 'Semua';
+      var qi = document.getElementById('pcQ'), fs = document.getElementById('pcFilt');
+      if (qi) qi.value = P.q; if (fs) fs.value = 'Semua';
+      document.getElementById('pcBody').innerHTML = rowsHtml();
+      flashRow(hit.x.m);
+    }
+    function flashRow(m) {
+      var tr = document.querySelector('#pcBody tr[data-m="' + cssq(m) + '"]');
+      if (!tr) return;
+      tr.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      tr.classList.remove('pc-flash'); void tr.offsetWidth; tr.classList.add('pc-flash');
+    }
+    var EN = null;
+    function closeEntry() { if (EN) { EN.ov.remove(); EN = null; } }
+    function openEntry(x, code, fromCam) {
+      closeEntry();
+      var q0 = val(x, 'q'), k0 = kv(x), ket0 = val(x, 'ket') || '', sap = seesSap();
+      var chips = [];
+      if (x.u) chips.push('UoM <b>' + esc(x.u) + '</b>');
+      if (x.bin || x.sloc) chips.push('Bin <b>' + esc(val(x, 'nb') || x.bin || x.sloc) + '</b>');
+      if (sap && x.sap != null) chips.push('Qty SAP <b>' + nf(x.sap) + '</b>');
+      var ov = document.createElement('div');
+      ov.className = 'pw-modal pc-entry';
+      ov.innerHTML = '<div class="card card-pad" role="dialog" aria-label="Isi hasil hitung">' +
+        '<div class="pc-e-top"><span class="badge ok">✓ ' + (fromCam ? 'QR terbaca' : 'KIMAP ditemukan') + '</span><span class="small muted">#' + (P.cur.items.indexOf(x) + 1) + ' dari ' + P.cur.items.length + '</span></div>' +
+        '<div class="pc-e-desc">' + (x.d ? esc(x.d) : '<span class="muted">(tidak ada di data)</span>') + '</div>' +
+        '<div class="mat-code">' + esc(x.m) + (code && code !== x.m ? ' <span class="muted">· label ' + esc(code) + '</span>' : '') + '</div>' +
+        (chips.length ? '<div class="pc-info">' + chips.map(function (c) { return '<span>' + c + '</span>'; }).join('') + '</div>' : '') +
+        (q0 != null ? '<div class="pc-e-was">Sudah dihitung: <b>' + nf(q0) + '</b>' + (k0 ? ' · kondisi ' + esc(k0) : '') + (x.by ? ' · ' + esc(x.by) + ' ' + fmtTime(x.at) : '') + ' — simpan untuk memperbarui.</div>' : '') +
+        '<label class="pc-e-l" for="pcEq">Qty Aktual *</label>' +
+        '<input class="input pc-e-q" id="pcEq" type="number" inputmode="decimal" step="any" min="0" placeholder="0" value="' + (q0 == null ? '' : esc(q0)) + '">' +
+        '<label class="pc-e-l">Kondisi *</label><div id="pcEk"></div>' +
+        '<label class="pc-e-l" for="pcEket">Keterangan</label><input class="input" id="pcEket" maxlength="200" placeholder="opsional" value="' + esc(ket0) + '">' +
+        '<div class="pc-e-err" id="pcEerr"></div>' +
+        '<div class="pc-e-btns"><button class="btn" data-pce="cancel">Batal</button><button class="btn" data-pce="save">Simpan</button><button class="btn primary" data-pce="next">' + QR_ICO + ' Simpan &amp; Scan berikutnya</button></div></div>';
+      document.body.appendChild(ov);
+      EN = { ov: ov, x: x, k: k0, autoKet: false };
+      var qi = ov.querySelector('#pcEq'), ki = ov.querySelector('#pcEket');
+      function qNum() { var v = qi.value.trim().replace(',', '.'); return v === '' || !isFinite(+v) ? null : +v; }
+      function drawK() {
+        var zero = qNum() === 0;
+        ov.querySelector('#pcEk').innerHTML = '<div class="pc-k' + (zero ? ' pc-k-off' : '') + '" role="radiogroup">' + 'ABCDE'.split('').map(function (l) {
+          var on = !zero && EN.k === l;
+          return '<button type="button" class="pc-kb' + (on ? ' on' : '') + '" data-pcek="' + l + '"' + (zero ? ' disabled' : '') + ' title="' + l + ' — ' + esc(KONDL[l]) + '" aria-pressed="' + on + '">' + l + '<small>' + KSHORT[l] + '</small></button>';
+        }).join('') + '</div>' + (zero ? '<div class="pc-k-note">Qty 0 = <b>Hilang</b> — kondisi tidak perlu diisi</div>' : '');
+      }
+      function onQty() {
+        var zero = qNum() === 0;
+        if (zero && !ki.value.trim()) { ki.value = 'Hilang'; EN.autoKet = true; }
+        else if (!zero && EN.autoKet && ki.value === 'Hilang') { ki.value = ''; EN.autoKet = false; }
+        ov.querySelector('#pcEerr').textContent = '';
+        drawK();
+      }
+      drawK();
+      qi.addEventListener('input', onQty);
+      ki.addEventListener('input', function () { EN.autoKet = false; });
+      qi.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if (qNum() === 0) saveEntry(true); else { var b = ov.querySelector('.pc-kb'); if (b) b.focus(); } } });
+      ov.addEventListener('click', function (e) {
+        var kb = e.target.closest('[data-pcek]');
+        if (kb && !kb.disabled) { EN.k = kb.getAttribute('data-pcek'); ov.querySelector('#pcEerr').textContent = ''; drawK(); return; }
+        var b = e.target.closest('[data-pce]'), a = b && b.getAttribute('data-pce');
+        if (e.target === ov || a === 'cancel') closeEntry();
+        else if (a === 'save' || a === 'next') saveEntry(a === 'next');
+      });
+      setTimeout(function () { qi.focus(); qi.select(); }, 60);
+      function saveEntry(next) {
+        var err = ov.querySelector('#pcEerr'), q = qNum();
+        if (q == null || q < 0) { err.textContent = 'Isi Qty Aktual (angka, 0 bila barang tidak ada / hilang).'; qi.focus(); return; }
+        if (q !== 0 && !EN.k) { err.textContent = 'Pilih kondisi A–E.'; return; }
+        if (!editable()) { err.textContent = 'Physical Check sudah dikunci.'; return; }
+        var m = x.m, p = P.queue[m] || (P.queue[m] = {}), ket = ki.value.trim().slice(0, 200);
+        p.q = q;
+        if (q !== 0) p.k = EN.k;
+        if (ket !== (val(x, 'ket') || '')) p.ket = ket;
+        persistPending(); refreshRow(x); refreshProgress(); setSave(); schedule(400);
+        toast(m + ' · Qty ' + nf(q) + (q === 0 ? ' (Hilang)' : ' · Kondisi ' + EN.k) + ' — disimpan');
+        closeEntry();
+        if (next) openScanner(m); else flashRow(m);
+      }
+    }
+
     function diffOf(x) { var q = val(x, 'q'); return q != null && x.sap != null ? q - x.sap : null; }
     function diffHtml(x) {
       var d = diffOf(x);
@@ -521,6 +790,15 @@
     function bindCheck() {
       var qi = document.getElementById('pcQ');
       if (qi) qi.addEventListener('input', function () { P.q = qi.value; document.getElementById('pcBody').innerHTML = rowsHtml(); });
+      // scanner QR model "keyboard" (ketik otomatis + Enter) / ketik KIMAP lalu Enter -> langsung form isian
+      if (qi) qi.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        var hit = codeFromText(qi.value); if (!hit || !hit.x) return;
+        e.preventDefault(); qi.value = ''; P.q = ''; document.getElementById('pcBody').innerHTML = rowsHtml();
+        afterScan(hit, false);
+      });
+      var fs = document.getElementById('pcFilt');
+      if (fs) fs.addEventListener('change', function () { P.filt = fs.value; document.getElementById('pcBody').innerHTML = rowsHtml(); });
       var body = document.getElementById('pcBody');
       body.addEventListener('input', function (e) {
         var t = e.target; if (!t.matches || !t.matches('[data-pcf]')) return;
@@ -714,8 +992,8 @@
         P.idx = cur; return cur;
       } }], msg);
     }
-    async function addCodes() {
-      var text = prompt('Paste KIMAP tambahan (boleh banyak sekaligus):');
+    async function addCodes(pre) {
+      var text = typeof pre === 'string' ? pre : prompt('Paste KIMAP tambahan (boleh banyak sekaligus):');
       if (!text) return;
       var r = detect(text), have = {};
       P.cur.items.forEach(function (x) { have[x.m] = 1; });
@@ -875,6 +1153,7 @@
       if (a === 'create') create();
       else if (a === 'base-clear') { e.preventDefault(); P.base = null; var f = document.getElementById('pcBase'); if (f) f.value = ''; document.getElementById('pcBaseInfo').innerHTML = baseInfo(); refreshDetect(); }
       else if (a === 'filt') { P.filt = b.getAttribute('data-v'); drawCheck(); }
+      else if (a === 'scan') openScanner();
       else if (a === 'excel') exportExcel();
       else if (a === 'add') addCodes();
       else if (a === 'delete') remove();
@@ -889,7 +1168,7 @@
       }
     });
     window.addEventListener('beforeunload', function (e) { if (hasPending()) { e.preventDefault(); e.returnValue = ''; } });
-    window.addEventListener('hashchange', function () { if (ctx.route() !== 'pc') stopPoll(); });
+    window.addEventListener('hashchange', function () { closeScanner(); closeEntry(); if (ctx.route() !== 'pc') stopPoll(); });
     document.addEventListener('visibilitychange', function () { if (!document.hidden && ctx.route() === 'pc' && P.poll) { stopPoll(); poll().catch(function () {}).then(startPoll); } });
 
     return { render: render, loadIndex: loadIndex, lastOf: lastOf, hasPending: hasPending, flush: flush, kondLabel: function (k) { return KONDL[k] || ''; } };
