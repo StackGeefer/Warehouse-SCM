@@ -177,6 +177,7 @@
         // dipertahankan dari data sebelumnya; PG yang ada di file baru diganti seluruhnya.
         // Kontrak dengan seri nomor (4 digit awal, mis. 4650/4600/4740) yang tidak ikut ditarik di file baru untuk PG tsb
         // (filter Document Type berbeda) dan masih berlaku juga dipertahankan agar tidak hilang.
+        // Kontrak PG yang sama yang masih berlaku tapi tidak ikut di file baru (mis. filter Validity End) juga dipertahankan sampai lewat masa berlaku.
         var prev = ds.oa && ds.oa.rows ? ds.oa.rows : [];
         var pgNew = {}, oaNew = {}, serNew = {}, today = todayStr(), lostOa = {}, keptSer = {};
         p.rows.forEach(function (x) { pgNew[x.pg || ''] = 1; oaNew[x.po] = 1; serNew[(x.pg || '') + '|' + String(x.po).slice(0, 4)] = 1; });
@@ -184,10 +185,10 @@
           if (!pgNew[x.pg || '']) return true;
           if (oaNew[x.po] || (x.ve && x.ve < today)) return false;
           if (!serNew[(x.pg || '') + '|' + String(x.po).slice(0, 4)]) { keptSer[x.po] = 1; return true; }
-          lostOa[x.po] = 1; return false;
+          lostOa[x.po] = 1; return true; // masih berlaku tapi tidak ikut ditarik (mis. filter masa berlaku) -> dipertahankan sampai habis
         });
         var nLost = Object.keys(lostOa).length, nSer = Object.keys(keptSer).length;
-        if (nLost) notes.push('⚠ ' + nLost + ' kontrak OA (PG ' + Object.keys(pgNew).filter(Boolean).sort().join(', ') + ') yang masih berlaku di versi sebelumnya tidak ada di file ini (mis. ' + Object.keys(lostOa).slice(0, 5).join(', ') + '). Periksa filter Document Type.');
+        if (nLost) notes.push(nLost + ' kontrak OA (PG ' + Object.keys(pgNew).filter(Boolean).sort().join(', ') + ') yang masih berlaku tidak ada di file ini (mis. ' + Object.keys(lostOa).slice(0, 5).join(', ') + ') — dipertahankan dari data sebelumnya sampai masa berlakunya habis.');
         if (nSer) notes.push(nSer + ' kontrak seri lain yang masih berlaku (mis. ' + Object.keys(keptSer).slice(0, 4).join(', ') + ') tidak ada di file ini — dipertahankan dari data sebelumnya.');
         var keptPg = {};
         keep.forEach(function (x) { keptPg[x.pg || '-'] = 1; });
