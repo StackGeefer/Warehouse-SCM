@@ -155,7 +155,7 @@ vendor/               SheetJS, ExcelJS, PDF.js
 ## Penerimaan Material (barang masuk — TKO B7-084 Lampiran 3–7)
 
 - **Tanggal Jatuh Tempo & Penerimaan** (Bagian C): pilihan *Sama untuk semua item* (default — semua baris memakai Delivery Date & Tanggal Penerimaan di atas, kolom tanggal per baris disembunyikan) atau *Berbeda per item* (kolom per baris muncul, tombol **isi semua** menyalin tanggal ke semua baris).
-- **Mata Uang Harga**: IDR / USD (seperti pilihan Tipe Material). USD → isi **Kurs (Rp per 1 USD)**; harga satuan diisi dalam USD dan otomatis dikonversi ke IDR untuk BASTB, LHPB, Form Denda, ringkasan & batas Rp 1 M. Kontrak OA ber-currency USD otomatis memilih USD.
+- **Mata Uang Harga**: IDR / USD (seperti pilihan Tipe Material). USD → harga, total & denda tetap dalam **USD** (2 desimal) di form, daftar Riwayat, BASTB, LHPB, Form Denda (PDF & Excel). **Kurs (Rp per 1 USD)** wajib diisi, hanya untuk cek batas Rp 1 M (penandatangan) & kolom rupiah di Rekap Excel (Rekap juga mencantumkan mata uang, nilai asli & kurs). Kontrak OA ber-currency USD otomatis memilih USD.
 
 - **Penerimaan Barang** (Section 1): satu form — default **BASTB + LHPB**; **SPB** otomatis bila ada item *Ditolak*; **Form Denda + Stamp** hanya bila bagian F **"Material terlambat"** dicentang (jumlah hari otomatis dari tanggal, bisa diisi manual).
   Nomor BASTB/LHPB (`0043/BASTB/10/2026`) terisi otomatis saat mengisi form & bisa diedit; nomor yang dihapus tidak dipakai ulang, nomor manual (mis. 0001) melanjutkan urutan berikutnya (0002). Akun Warehouse bisa mengisi, mengajukan, mengedit pengajuan, preview & download.

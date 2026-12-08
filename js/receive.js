@@ -120,6 +120,10 @@
     function num(v) { var n = typeof v === 'number' ? v : parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n : 0; }
     function has(v) { return v !== '' && v != null && isFinite(num(v)); }
     function idr(n) { return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(Math.round(n || 0)); }
+    // Nilai mengikuti mata uang input: IDR tanpa desimal, USD 2 desimal
+    function mny(n, c) { return c && c.cur === 'USD' ? new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0) : idr(n); }
+    function cmn(n, c) { return (c && c.cur === 'USD' ? 'USD ' : 'Rp ') + mny(n, c); }
+    function totIdr(c) { return c.cur === 'USD' ? c.totRc * c.kurs : c.totRc; } // untuk batas Rp 1 M
     function qty(n) { return n === '' || n == null ? '' : new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 }).format(num(n)); }
     function pct(p) { return new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(p * 100) + '%'; }
     function me() { return S.user ? S.user.name : ''; }
@@ -199,18 +203,18 @@
         if (calcLate) raw = Math.max(raw, calcLate);
         // tanpa centang "Material terlambat" → dianggap tepat waktu (tanpa denda & stamp)
         var late = !telat ? (calcLate == null ? null : 0) : manual != null ? manual : calcLate;
-        var price = has(it.price) && kurs > 0 ? Math.round(num(it.price) * kurs * 100) / 100 : null;
+        var price = has(it.price) ? num(it.price) : null;
         var amtPo = price == null ? null : num(it.qpo) * price, amtRc = price == null ? null : num(it.qrc) * price;
         var p = late == null ? null : Math.min(late * tarif, maks);
         var rej = it.st === 'Ditolak';
         var qrej = rej ? (has(it.qrej) ? num(it.qrej) : (Math.max(0, num(it.qpo) - num(it.qrc)) || num(it.qpo))) : 0;
-        return Object.assign({}, it, { no: i + 1, line: it.line || String(i + 1), price: price, priceSrc: has(it.price) ? num(it.price) : null, due: per ? it.due : '', rcv: per ? it.rcv : '', dueEff: due, rcvEff: rcv, late: late, amtPo: amtPo, amtRc: amtRc, pct: p,
-          denda: p == null || amtPo == null ? 0 : Math.round(amtPo * p), rej: rej, qrej: qrej });
+        return Object.assign({}, it, { no: i + 1, line: it.line || String(i + 1), price: price, due: per ? it.due : '', rcv: per ? it.rcv : '', dueEff: due, rcvEff: rcv, late: late, amtPo: amtPo, amtRc: amtRc, pct: p,
+          denda: p == null || amtPo == null ? 0 : usd ? Math.round(amtPo * p * 100) / 100 : Math.round(amtPo * p), rej: rej, qrej: qrej });
       });
       var lateDays = rows.reduce(function (a, x) { return Math.max(a, x.late || 0); }, 0);
       var nOk = rows.filter(function (x) { return !x.rej; }).length, nRej = rows.length - nOk;
       return {
-        rows: rows, n: rows.length, tarif: tarif, maks: maks,
+        rows: rows, n: rows.length, tarif: tarif, maks: maks, cur: usd ? 'USD' : 'IDR', kurs: usd ? kurs : 1,
         totPo: rows.reduce(function (a, x) { return a + (x.amtPo || 0); }, 0),
         totRc: rows.reduce(function (a, x) { return a + (x.amtRc || 0); }, 0),
         totDenda: rows.reduce(function (a, x) { return a + x.denda; }, 0),
@@ -295,7 +299,7 @@
     //  Persediaan          : BASTB Seto + Vendor; LHPB Gerald + Seto
     //  Persediaan > Rp 1 M : BASTB Devy + Vendor; LHPB Gerald + Devy
     //  Non Persediaan      : BASTB Seto + Vendor; LHPB User (ketik manual) + Seto; cukup Seto yang approve & tanda tangan
-    function modeOf(d) { return nonPers(d) ? 'np' : calc(d).totRc > BIG_LIMIT ? 'big' : 'p'; }
+    function modeOf(d) { var c = calc(d); return nonPers(d) ? 'np' : totIdr(c) > BIG_LIMIT ? 'big' : 'p'; }
     function syncMode(d) {
       var m = modeOf(d), mig = migrateNp(d);
       if (d.sign.mode === m) return mig;
@@ -443,7 +447,7 @@
         '<div class="rcv-opt"><label class="fleet-fld"><span>Tanggal Jatuh Tempo &amp; Penerimaan</span>' + sel('h.tglMode', perItemDate(d) ? TGL_ITEM : TGL_SAMA, [TGL_SAMA, TGL_ITEM], { rr: 1 }) + '</label>' +
         '<div class="small muted">' + (perItemDate(d) ? 'Isi per baris. Kolom yang kosong memakai Delivery Date / Tanggal Penerimaan di atas. Klik <b>isi semua</b> di judul kolom untuk menyalin tanggal baris pertama ke semua baris.'
           : 'Semua item memakai <b>Delivery Date ' + esc(dot(h.delivery) || '—') + '</b> sebagai jatuh tempo &amp; <b>Tanggal Penerimaan ' + esc(dot(h.tglTerima) || '—') + '</b> (Bagian A &amp; B). Pilih <i>Berbeda per item</i> bila ada material yang tanggalnya lain.') + '</div>' +
-        (isUsd(d) ? '<div class="small rcv-kurs">' + (num(h.kurs) > 0 ? 'Harga diisi dalam <b>USD</b> × kurs <b>Rp ' + new Intl.NumberFormat('id-ID').format(num(h.kurs)) + '</b> → nilai di dokumen (BASTB, LHPB, Denda) otomatis dalam IDR.' : '<b style="color:var(--bad)">Isi kurs USD → IDR di Bagian A</b> agar nilai rupiah & denda bisa dihitung.') + '</div>' : '') + '</div>' +
+        (isUsd(d) ? '<div class="small rcv-kurs">' + (num(h.kurs) > 0 ? 'Harga &amp; nilai dalam <b>USD</b> (BASTB, LHPB, Denda, daftar). Kurs <b>Rp ' + new Intl.NumberFormat('id-ID').format(num(h.kurs)) + '</b> hanya untuk cek batas nilai Rp 1 M (penandatangan).' : '<b style="color:var(--bad)">Isi kurs USD → IDR di Bagian A</b> — dipakai untuk cek batas nilai Rp 1 M (penandatangan).') + '</div>' : '') + '</div>' +
         '<div class="table-wrap"><table class="grid rcv-items' + (perItemDate(d) ? '' : ' rcv-same') + '"><thead><tr><th>No</th><th>Line No.</th><th>KIMAP</th><th>Deskripsi Material</th><th>Satuan</th><th>Qty PO/RO</th><th>Qty Diterima</th><th>Harga Satuan (' + (isUsd(d) ? 'USD' : 'IDR') + ')</th><th>% TKDN</th><th>Tgl Jatuh Tempo<div class="small muted">kosong = Delivery Date · <a href="#" data-ra="fill-col" data-f="due">isi semua</a></div></th><th>Tgl Penerimaan<div class="small muted">kosong = Tgl Terima · <a href="#" data-ra="fill-col" data-f="rcv">isi semua</a></div></th><th>Status</th><th>Catatan</th><th></th></tr></thead><tbody>' +
         d.items.map(itemRow).join('') + '</tbody></table></div><datalist id="rcvUom">' + UOMS.map(function (u) { return '<option value="' + u + '">'; }).join('') + '</datalist>' +
         '<div class="toolbar" style="margin-top:8px"><button class="btn sm" data-ra="row-add">+ Tambah baris</button><button class="btn sm" data-ra="row-add" data-n="5">+ 5 baris</button>' +
@@ -479,7 +483,7 @@
           fld('Jumlah hari terlambat', inp('h.hariTelat', h.hariTelat, { type: 'number', num: 1, step: '1', rr: 1, ph: 'otomatis: ' + c.rawLate + ' hari dari tanggal' })) +
           fld('Tarif denda per hari (%)', inp('h.tarif', h.tarif, { type: 'number', num: 1, step: 'any', rr: 1 })) +
           fld('Batas maksimum denda (%)', inp('h.maks', h.maks, { type: 'number', num: 1, step: 'any', rr: 1 })) +
-          fld('Hasil', '<div class="rcv-auto">' + (c.late ? 'Terlambat ' + c.lateDays + ' hari · denda Rp ' + idr(c.totDenda) : 'Belum ada hari terlambat') + '</div>') +
+          fld('Hasil', '<div class="rcv-auto">' + (c.late ? 'Terlambat ' + c.lateDays + ' hari · denda ' + cmn(c.totDenda, c) : 'Belum ada hari terlambat') + '</div>') +
           '</div><p class="small muted" style="margin:6px 0 0">Jumlah hari kosong = dihitung otomatis (Tgl Penerimaan − Tgl Jatuh Tempo/Delivery Date, hari kalender). Tarif awal 0,1%/hari &amp; maks. 5% — sesuaikan dengan klausul denda OA/RO/PO. Form Denda &amp; Stamp ikut ter-export.</p>') + '</div>' +
         '<div class="card card-pad rcv-sec"><h4 class="section-title">G. Penandatangan</h4>' +
         (d.sign.mode === 'big' ? '<div class="remind-card card-pad" style="margin-bottom:8px">Nilai diterima <b>&gt; Rp 1 Miliar</b> — LHPB diperiksa <b>Gerald &amp; Devy Andriany</b>, BASTB ditandatangani <b>Devy Andriany</b> &amp; Vendor (otomatis, masih bisa diubah).</div>'
@@ -501,9 +505,9 @@
     function sumHtml(d, c) {
       var kv = function (k, v, cls) { return '<div><span>' + k + '</span><b' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</b></div>'; };
       return '<h4 class="section-title" style="margin-top:0">Ringkasan otomatis</h4><div class="kv">' +
-        kv('Jumlah item', c.n || '—') + kv('Total (Qty Diterima)', 'Rp ' + idr(c.totRc)) + kv('Total PO/RO', 'Rp ' + idr(c.totPo)) +
+        kv('Jumlah item', c.n || '—') + kv('Total (Qty Diterima)', cmn(c.totRc, c)) + kv('Total PO/RO', cmn(c.totPo, c)) +
         kv('Status penyerahan', c.status ? (c.late ? 'Terlambat ' + c.lateDays + ' hari' : 'Tidak terlambat') : '—', c.late ? 'txt-bad' : '') +
-        kv('Total denda', 'Rp ' + idr(c.totDenda), c.totDenda ? 'txt-bad' : '') + kv('Kesimpulan LHPB', c.kesimpulan || '—') +
+        kv('Total denda', cmn(c.totDenda, c), c.totDenda ? 'txt-bad' : '') + kv('Kesimpulan LHPB', c.kesimpulan || '—') +
         kv('Dokumen', ['BASTB', 'LHPB'].concat(c.rejected.length ? ['SPB'] : []).concat(c.telat ? ['Form Denda'] : []).concat(c.late ? ['Stamp'] : []).join(' · ')) + '</div>';
     }
     function refreshSum() {
@@ -655,7 +659,7 @@
         '<div class="card"><div class="card-pad fleet-statbar"><div class="chips">' + tabs.map(function (t) {
           return '<button class="chip-toggle' + (R.filt === t ? ' on' : '') + '" data-ra="tab" data-v="' + esc(t) + '">' + esc(t === 'Semua' ? 'Semua' : t) + ' <span class="chip-n">' + cnt(t) + '</span></button>';
         }).join('') + '<span class="small muted" style="margin-left:auto">Menampilkan <b>' + list.length + '</b> dari ' + all.length + ' penerimaan</span></div></div>' +
-        (list.length ? '<div class="table-wrap"><table class="grid rcv-table"><thead><tr><th>No. BASTB / Tgl Terima</th><th>PO/RO · OA</th><th>Vendor</th><th>Material</th><th class="num">Nilai (IDR)</th><th>Penyerahan</th><th>Status</th><th></th></tr></thead><tbody>' +
+        (list.length ? '<div class="table-wrap"><table class="grid rcv-table"><thead><tr><th>No. BASTB / Tgl Terima</th><th>PO/RO · OA</th><th>Vendor</th><th>Material</th><th class="num">Nilai</th><th>Penyerahan</th><th>Status</th><th></th></tr></thead><tbody>' +
           list.map(rowHtml).join('') + '</tbody></table></div>'
           : '<div class="empty" style="padding:28px"><h3>Belum ada penerimaan</h3><p>Isi form di <a href="#/terima">Penerimaan Material</a> lalu ajukan untuk approval.</p></div>') + '</div>';
     }
@@ -675,8 +679,8 @@
         '<td>' + esc(r.h.vendor) + '<div class="small muted">' + esc(r.h.perihal || '') + '</div></td>' +
         '<td><b>' + c.n + '</b> item<div class="small muted">' + esc(qty(first.qrc) + ' ' + (first.u || '') + ' ' + (first.d || '')) + (c.n > 1 ? ' …' : '') + '</div>' +
         (c.rejected.length ? '<span class="badge bad">' + c.rejected.length + ' ditolak</span>' : '') + '</td>' +
-        '<td class="num">' + idr(c.totRc) + '</td>' +
-        '<td>' + (c.late ? '<span class="badge bad">Terlambat ' + c.lateDays + ' hr</span><div class="small muted">Denda Rp ' + idr(c.totDenda) + '</div>' : '<span class="badge ok">Tepat waktu</span>') + '</td>' +
+        '<td class="num">' + (c.cur === 'USD' ? '<span class="small muted">USD</span> ' : '') + mny(c.totRc, c) + '</td>' +
+        '<td>' + (c.late ? '<span class="badge bad">Terlambat ' + c.lateDays + ' hr</span><div class="small muted">Denda ' + cmn(c.totDenda, c) + '</div>' : '<span class="badge ok">Tepat waktu</span>') + '</td>' +
         '<td>' + badge(r.status) + (r.status === ST.rev ? '<div class="small txt-bad">Revisi diminta ' + esc(r.revBy || '') + ' · ' + esc(fmtTime(r.revAt)) + (r.revNote ? ': ' + esc(r.revNote) : '') + '</div><div class="small muted">Receiving: klik Edit → perbaiki → Simpan (kembali ke approval)</div>' : '') + (r.status === ST.pending && r.reapprove ? '<div><span class="badge warn">Diedit — perlu approve ulang</span></div>' : '') +
         (r.status === ST.pending && reqApprover(r) ? '<div class="small muted">Approval: ' + esc((profile(reqApprover(r)) || {}).name || '') + ' (Non Persediaan)</div>' : '') + (r.updatedBy ? '<div class="small muted">Last edit: ' + esc(r.updatedBy) + ' · ' + esc(fmtTime(r.updatedAt)) + '</div>' : '') + (r.status === ST.ok && !bastbOk(r) ? '<div><span class="badge warn">BASTB menunggu ' + esc(who(r, 'bastb').name) + '</span></div>' : '') + '<div class="small muted">' + esc(r.status === ST.ok ? 'Approve: ' + signedNames.join(', ') : r.status === ST.no ? (r.rejectBy || '') + (r.rejectNote ? ': ' + r.rejectNote : '') : 'oleh ' + (r.createdBy || '') + ' · ' + fmtTime(r.createdAt)) + '</div></td>' +
         '<td><div class="fleet-acts">' + acts.join('') + '</div></td></tr>';
@@ -697,7 +701,7 @@
       drawerOpen('<div class="drawer-head"><div style="flex:1"><div class="mono muted">Approval Penerimaan Material</div><h2>' + esc(r.h.vendor) + '</h2></div><button class="icon-btn" data-act="close-drawer">✕</button></div>' +
         '<div class="drawer-body">' +
         '<div class="kv"><div><span>PO/RO</span><b>' + esc(r.h.po) + '</b></div><div><span>OA</span><b>' + esc(r.h.oa || '—') + '</b></div><div><span>Tgl terima</span><b>' + esc(dot(r.h.tglTerima)) + '</b></div><div><span>Delivery date</span><b>' + esc(dot(r.h.delivery)) + '</b></div>' +
-        '<div><span>Penyerahan</span><b class="' + (c.late ? 'txt-bad' : '') + '">' + (c.late ? 'Terlambat ' + c.lateDays + ' hari' : 'Tepat waktu') + '</b></div><div><span>Denda</span><b>Rp ' + idr(c.totDenda) + '</b></div><div><span>Kesimpulan</span><b>' + esc(c.kesimpulan) + '</b></div><div><span>Diajukan</span><b>' + esc(r.createdBy) + '</b></div></div>' +
+        '<div><span>Penyerahan</span><b class="' + (c.late ? 'txt-bad' : '') + '">' + (c.late ? 'Terlambat ' + c.lateDays + ' hari' : 'Tepat waktu') + '</b></div><div><span>Denda</span><b>' + cmn(c.totDenda, c) + '</b></div><div><span>Kesimpulan</span><b>' + esc(c.kesimpulan) + '</b></div><div><span>Diajukan</span><b>' + esc(r.createdBy) + '</b></div></div>' +
         '<table class="grid"><thead><tr><th>No</th><th>KIMAP</th><th>Deskripsi</th><th class="num">PO</th><th class="num">Terima</th><th>Status</th></tr></thead><tbody>' +
         c.rows.map(function (x) { return '<tr><td>' + x.no + '</td><td class="mono">' + esc(x.m || '') + '</td><td>' + esc(x.d) + '</td><td class="num">' + qty(x.qpo) + '</td><td class="num">' + qty(x.qrc) + ' ' + esc(x.u || '') + '</td><td>' + esc(x.st || '') + '</td></tr>'; }).join('') + '</tbody></table>' +
         '<label class="fleet-fld"><span>Nomor urut dokumen</span><input class="input mono" id="rcvSeq" type="number" min="1" value="' + seq + '"></label>' +
@@ -1012,10 +1016,10 @@
       K.y += 8;
       K.para('Pernyataan meliputi :', { bold: true, after: 2 });
       K.para('1. Pada tanggal ' + (longDate(r.h.tglTerima) || '[...]') + ' telah dilakukan penyerahan pekerjaan sebagai berikut:', { after: 4 });
-      var rows = bastbRows(c).map(function (x, i) { return [i + 1, x.d, qty(x.qrc), x.m || '', x.amtRc == null ? '' : idr(x.price), x.amtRc == null ? '' : idr(x.amtRc)]; });
+      var rows = bastbRows(c).map(function (x, i) { return [i + 1, x.d, qty(x.qrc), x.m || '', x.amtRc == null ? '' : mny(x.price, c), x.amtRc == null ? '' : mny(x.amtRc, c)]; });
       while (rows.length < 2) rows.push(['', '', '', '', '', '']);
-      rows.push([{ t: 'Total', a: 'c', b: true }, { span: 1 }, { span: 1 }, { span: 1 }, { span: 1 }, { t: idr(c.totRc), b: true, a: 'r' }]);
-      K.table([{ t: 'No.', w: 5, a: 'c' }, { t: 'Deskripsi Barang', w: 40 }, { t: 'Kuantitas', w: 10, a: 'c' }, { t: 'KIMAP', w: 14, a: 'c' }, { t: 'Harga Satuan (IDR)', w: 15, a: 'r' }, { t: 'Jumlah (IDR)', w: 16, a: 'r' }], rows);
+      rows.push([{ t: 'Total', a: 'c', b: true }, { span: 1 }, { span: 1 }, { span: 1 }, { span: 1 }, { t: mny(c.totRc, c), b: true, a: 'r' }]);
+      K.table([{ t: 'No.', w: 5, a: 'c' }, { t: 'Deskripsi Barang', w: 40 }, { t: 'Kuantitas', w: 10, a: 'c' }, { t: 'KIMAP', w: 14, a: 'c' }, { t: 'Harga Satuan (' + c.cur + ')', w: 15, a: 'r' }, { t: 'Jumlah (' + c.cur + ')', w: 16, a: 'r' }], rows);
       K.para('Dimana jumlah barang tersebut telah sesuai dengan persyaratan yang ada pada Release Order (RO) dan/atau Purchase Order (PO) No. ' + po, { after: 5 });
       doc.line(K.L, K.y, K.R, K.y); K.y += 4;
       K.para('2. Telah dilakukan pemeriksaan di ' + (r.h.wh || 'Warehouse ________') + ' pada tanggal ' + (longDate(r.h.tglPeriksa) || '[...]') + ', dimana dinyatakan bahwa barang tersebut telah diserahterimakan dalam kondisi sesuai dengan persyaratan yang ada pada Release Order (RO) dan/atau Purchase Order (PO) No. ' + po + '.', { after: 5 });
@@ -1153,10 +1157,10 @@
         ['Email Vendor', r.h.email], ['Nomor Telp Vendor', r.h.telp], ['Entitas Buyer', r.h.buyer], ['Perihal', 'Denda Keterlambatan Pengiriman Barang' + (r.h.perihal ? ' – ' + r.h.perihal : '')]], 105);
       if (c.late) { var st = await stampImg(c.lateDays); doc.addImage(st, 'PNG', K.R - 112, y0 - 6, 100, 100 * 556 / 576); }
       K.y += 8;
-      var t1 = c.rows.map(function (x) { return [x.line, x.d, qty(x.qpo), x.u || '', x.m || '', x.amtPo == null ? '' : idr(x.price), x.amtPo == null ? '' : idr(x.amtPo)]; });
+      var t1 = c.rows.map(function (x) { return [x.line, x.d, qty(x.qpo), x.u || '', x.m || '', x.amtPo == null ? '' : mny(x.price, c), x.amtPo == null ? '' : mny(x.amtPo, c)]; });
       while (t1.length < 3) t1.push(['', '', '', '', '', '', '']);
-      t1.push([{ t: 'Total', a: 'c', b: true }, { span: 1 }, { span: 1 }, { span: 1 }, { span: 1 }, { span: 1 }, { t: idr(c.totPo), b: true, a: 'r' }]);
-      K.table([{ t: 'Line No.', w: 7, a: 'c' }, { t: 'Deskripsi Barang', w: 35 }, { t: 'Qty', w: 6, a: 'c' }, { t: 'Satuan', w: 7, a: 'c' }, { t: 'KIMAP', w: 13, a: 'c' }, { t: 'Harga Satuan (IDR)', w: 15, a: 'r' }, { t: 'Jumlah Harga (IDR)', w: 17, a: 'r' }], t1);
+      t1.push([{ t: 'Total', a: 'c', b: true }, { span: 1 }, { span: 1 }, { span: 1 }, { span: 1 }, { span: 1 }, { t: mny(c.totPo, c), b: true, a: 'r' }]);
+      K.table([{ t: 'Line No.', w: 7, a: 'c' }, { t: 'Deskripsi Barang', w: 35 }, { t: 'Qty', w: 6, a: 'c' }, { t: 'Satuan', w: 7, a: 'c' }, { t: 'KIMAP', w: 13, a: 'c' }, { t: 'Harga Satuan (' + c.cur + ')', w: 15, a: 'r' }, { t: 'Jumlah Harga (' + c.cur + ')', w: 17, a: 'r' }], t1);
       K.para('Berdasarkan tanggal penerimaan di Titik Penerimaan Barang (Delivery Point) :', { after: 4 });
       var t2 = c.rows.map(function (x) { return [x.line, x.d, qty(x.qpo), x.u || '', dot(x.dueEff), qty(x.qrc), x.u || '', dot(x.rcvEff), x.late == null ? '' : x.late > 0 ? 'Terlambat ' + x.late + ' hari' : 'Tepat waktu']; });
       while (t2.length < 3) t2.push(['', '', '', '', '', '', '', '', '']);
@@ -1165,11 +1169,11 @@
       { groups: [{ t: 'Persyaratan PO/RO', from: 2, to: 4 }, { t: 'Penerimaan Warehouse', from: 5, to: 7 }] });
       K.para('Denda/sanksi atas ketidaksesuaian Waktu Penerimaan Barang:', { after: 2 });
       K.para('Perhitungan denda dihitung berdasarkan ketentuan yang diatur di dalam Outline Agreement (OA), Release Order (RO), dan Purchase Order (PO) — tarif ' + pct(c.tarif) + ' per hari keterlambatan, maksimum ' + pct(c.maks) + '.', { after: 4 });
-      var t3 = c.rows.map(function (x) { return [x.line, x.d, qty(x.qpo), x.amtPo == null ? '' : idr(x.price), x.amtPo == null ? '' : idr(x.amtPo), x.late == null ? '' : String(x.late), x.pct == null ? '' : pct(x.pct), idr(x.denda)]; });
+      var t3 = c.rows.map(function (x) { return [x.line, x.d, qty(x.qpo), x.amtPo == null ? '' : mny(x.price, c), x.amtPo == null ? '' : mny(x.amtPo, c), x.late == null ? '' : String(x.late), x.pct == null ? '' : pct(x.pct), mny(x.denda, c)]; });
       while (t3.length < 3) t3.push(['', '', '', '', '', '', '', '']);
-      t3.push([{ t: 'Total', a: 'c', b: true }, { span: 1 }, { span: 1 }, { span: 1 }, { span: 1 }, { span: 1 }, { span: 1 }, { t: idr(c.totDenda), b: true, a: 'r' }]);
-      K.table([{ t: 'Line No.', w: 7, a: 'c' }, { t: 'Deskripsi Barang', w: 31 }, { t: 'Qty', w: 6, a: 'c' }, { t: 'Harga Satuan (IDR)', w: 13, a: 'r' }, { t: 'Jumlah Harga (IDR)', w: 14, a: 'r' },
-        { t: 'Hari', w: 6, a: 'c' }, { t: 'Persentase', w: 9, a: 'c' }, { t: 'Denda (IDR)', w: 14, a: 'r' }], t3, { groups: [{ t: 'Keterlambatan', from: 5, to: 6 }] });
+      t3.push([{ t: 'Total', a: 'c', b: true }, { span: 1 }, { span: 1 }, { span: 1 }, { span: 1 }, { span: 1 }, { span: 1 }, { t: mny(c.totDenda, c), b: true, a: 'r' }]);
+      K.table([{ t: 'Line No.', w: 7, a: 'c' }, { t: 'Deskripsi Barang', w: 31 }, { t: 'Qty', w: 6, a: 'c' }, { t: 'Harga Satuan (' + c.cur + ')', w: 13, a: 'r' }, { t: 'Jumlah Harga (' + c.cur + ')', w: 14, a: 'r' },
+        { t: 'Hari', w: 6, a: 'c' }, { t: 'Persentase', w: 9, a: 'c' }, { t: 'Denda (' + c.cur + ')', w: 14, a: 'r' }], t3, { groups: [{ t: 'Keterlambatan', from: 5, to: 6 }] });
       K.para('Demikian form ini dibuat sesuai dengan kondisi sebenarnya.', { after: 6 });
       K.signs([{ h: 'Disiapkan Oleh,', p: who(r, 'dendaPrep'), foot: 'Jabatan' }, { h: 'Diverifikasi Oleh,', p: who(r, 'dendaVer'), foot: 'Jabatan' }, { h: 'Disetujui Oleh,', p: who(r, 'dendaAppr'), foot: 'Jabatan' }], { h: 56 });
     }
@@ -1446,6 +1450,19 @@
       await xlImg(wb, ws, await stampImg(c.lateDays), 1, 2, 12, 28, { padX: 60, padY: 6 });
       ws.pageSetup.printArea = 'A1:B28';
     }
+    // Harga input USD: judul kolom (IDR) -> (USD), format angka 2 desimal
+    function usdSheets(wb) {
+      wb.eachSheet(function (ws) {
+        ws.eachRow(function (row) {
+          row.eachCell(function (cl) {
+            var v = cl.value;
+            if (typeof v === 'string' && /\(IDR\)/.test(v)) cl.value = v.replace(/\(IDR\)/g, '(USD)');
+            var f = cl.numFmt;
+            if (f && /#,##0(?!\.)/.test(f)) cl.numFmt = f.replace(/#,##0(?!\.)/g, '#,##0.00');
+          });
+        });
+      });
+    }
     async function buildXlsx(r, docs) {
       var ExcelJS = await ctx.loadExcelJS(), c = calc(r);
       var wb = new ExcelJS.Workbook();
@@ -1465,6 +1482,7 @@
       });
       if (docs.spb && c.rejected.length) await sheetSpb(wb, r, c);
       if (docs.stamp && c.late) await sheetStamp(wb, r, c);
+      if (c.cur === 'USD') usdSheets(wb);
       // urutan sheet: Input Data, BASTB, SPB, LHPB, Denda, Stamp, Daftar
       var order = ['Input Data', 'BASTB', 'SPB', 'LHPB', 'Denda Keterlambatan', 'Stamp Keterlambatan', 'Daftar'];
       wb.worksheets.forEach(function (ws) { var i = order.indexOf(ws.name); ws.orderNo = i < 0 ? 99 : i; });
@@ -1645,7 +1663,7 @@
         if (!ys.length) ys = [String(rekapYear())];
         var thin = { style: 'thin', color: { argb: 'FF000000' } }, border = { top: thin, left: thin, bottom: thin, right: thin };
         var cols = [['No.', 5], ['No. BASTB', 20], ['No. LHPB', 20], ['Tanggal BAST', 13], ['Register', 14], ['PO / RO', 14], ['Kontrak / OA', 14], ['Vendor', 32], ['Perihal', 50], ['Tipe', 15],
-          ['Item', 6], ['Nilai Diterima (Rp.)', 18], ['Penyerahan', 15], ['Hari Terlambat', 10], ['Denda (Rp.)', 15], ['Kesimpulan LHPB', 17], ['Status', 17], ['Approve oleh', 26]];
+          ['Item', 6], ['Nilai Diterima (Rp.)', 18], ['Penyerahan', 15], ['Hari Terlambat', 10], ['Denda (Rp.)', 15], ['Kesimpulan LHPB', 17], ['Status', 17], ['Approve oleh', 26], ['Mata Uang', 9], ['Nilai Diterima (mata uang asli)', 20], ['Kurs (Rp/USD)', 12]];
         ys.forEach(function (y) {
           var rows = (groups[y] || []).sort(function (a, b) { return (dateOf(a) + docNo(a, 'bastb')).localeCompare(dateOf(b) + docNo(b, 'bastb')); });
           var title = kind === 'month' ? 'Rekap BASTB & LHPB Bulan ' + BLN[+R.month.slice(5) - 1] + ' ' + y : 'Rekap BASTB & LHPB Tahun ' + y;
@@ -1664,19 +1682,22 @@
             var c = calc(r), signed = Object.keys(r.signed || {}).map(function (u) { var p = profile(u); return p ? p.name : ''; }).filter(Boolean).join(', ');
             var row = ws.getRow(4 + i);
             [i + 1, docNo(r, 'bastb'), docNo(r, 'lhpb'), dateOf(r) ? new Date(Date.UTC(+dateOf(r).slice(0, 4), +dateOf(r).slice(5, 7) - 1, +dateOf(r).slice(8, 10))) : '',
-              r.reg ? Reg.regLabel(r.reg) : '', r.h.po || '', r.h.oa || '', r.h.vendor || '', r.h.perihal || '', r.h.tipe || '', c.n, c.totRc, c.late ? 'Terlambat' : 'Tepat waktu', c.late ? c.lateDays : 0,
-              c.totDenda, c.kesimpulan, r.status, signed].forEach(function (v, j) {
+              r.reg ? Reg.regLabel(r.reg) : '', r.h.po || '', r.h.oa || '', r.h.vendor || '', r.h.perihal || '', r.h.tipe || '', c.n, totIdr(c), c.late ? 'Terlambat' : 'Tepat waktu', c.late ? c.lateDays : 0,
+              c.totDenda * c.kurs, c.kesimpulan, r.status, signed, c.cur, c.totRc, c.cur === 'USD' ? c.kurs : ''].forEach(function (v, j) {
               var cl = row.getCell(j + 1); cl.value = v; cl.font = { name: 'Arial', size: 10 }; cl.border = border;
               cl.alignment = { vertical: 'top', wrapText: j === 7 || j === 8, horizontal: [0, 3, 4, 10, 12, 13].indexOf(j) >= 0 ? 'center' : undefined };
               if (j === 3) cl.numFmt = 'dd.mm.yyyy';
               if (j === 11 || j === 14) cl.numFmt = '_(* #,##0_);_(* (#,##0);_(* "-"??_);_(@_)';
+              if (j === 19) cl.numFmt = c.cur === 'USD' ? '#,##0.00' : '#,##0';
+              if (j === 20) cl.numFmt = '#,##0';
+              if (j === 18) cl.alignment = { vertical: 'top', horizontal: 'center' };
             });
           });
           var tr = ws.getRow(4 + rows.length);
           tr.getCell(9).value = 'Total'; tr.getCell(9).font = { name: 'Arial', size: 10, bold: true }; tr.getCell(9).alignment = { horizontal: 'right' };
           [12, 15].forEach(function (cn) {
             var L = String.fromCharCode(64 + cn), cl = tr.getCell(cn);
-            cl.value = rows.length ? { formula: 'SUM(' + L + '4:' + L + (3 + rows.length) + ')', result: rows.reduce(function (a, r) { var c = calc(r); return a + (cn === 12 ? c.totRc : c.totDenda); }, 0) } : 0;
+            cl.value = rows.length ? { formula: 'SUM(' + L + '4:' + L + (3 + rows.length) + ')', result: rows.reduce(function (a, r) { var c = calc(r); return a + (cn === 12 ? totIdr(c) : c.totDenda * c.kurs); }, 0) } : 0;
             cl.numFmt = '_(* #,##0_);_(* (#,##0);_(* "-"??_);_(@_)'; cl.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FF008000' } }; cl.border = border;
           });
         });
