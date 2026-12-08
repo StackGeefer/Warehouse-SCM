@@ -180,21 +180,31 @@
     }
 
     // ---------- perhitungan (sama seperti rumus di Excel contoh) ----------
+    // Tanggal jatuh tempo & penerimaan: satu tanggal untuk semua item (default) atau per item
+    var TGL_SAMA = 'Sama untuk semua item', TGL_ITEM = 'Berbeda per item';
+    function perItemDate(r) {
+      var h = r.h || {};
+      if (h.tglMode) return h.tglMode === TGL_ITEM;
+      return (r.items || []).some(function (it) { return it && (it.due || it.rcv); }); // data lama: ikut isian per baris
+    }
+    // Harga dalam USD -> dikonversi ke IDR dengan kurs (dokumen & denda tetap dalam IDR)
+    function isUsd(r) { return ((r.h || {}).mata || 'IDR') === 'USD'; }
     function calc(r) {
       var h = r.h || {}, tarif = num(h.tarif) / 100, maks = num(h.maks) / 100, telat = !!h.telat, raw = 0;
+      var per = perItemDate(r), usd = isUsd(r), kurs = usd ? num(h.kurs) : 1;
       var manual = telat && has(h.hariTelat) ? Math.max(0, Math.round(num(h.hariTelat))) : null;
       var rows = (r.items || []).filter(function (it) { return it && (it.d || it.m); }).map(function (it, i) {
-        var due = it.due || h.delivery || '', rcv = it.rcv || h.tglTerima || '';
+        var due = (per && it.due) || h.delivery || '', rcv = (per && it.rcv) || h.tglTerima || '';
         var calcLate = due && rcv ? Math.max(0, days(due, rcv)) : null;
         if (calcLate) raw = Math.max(raw, calcLate);
         // tanpa centang "Material terlambat" → dianggap tepat waktu (tanpa denda & stamp)
         var late = !telat ? (calcLate == null ? null : 0) : manual != null ? manual : calcLate;
-        var price = has(it.price) ? num(it.price) : null;
+        var price = has(it.price) && kurs > 0 ? Math.round(num(it.price) * kurs * 100) / 100 : null;
         var amtPo = price == null ? null : num(it.qpo) * price, amtRc = price == null ? null : num(it.qrc) * price;
         var p = late == null ? null : Math.min(late * tarif, maks);
         var rej = it.st === 'Ditolak';
         var qrej = rej ? (has(it.qrej) ? num(it.qrej) : (Math.max(0, num(it.qpo) - num(it.qrc)) || num(it.qpo))) : 0;
-        return Object.assign({}, it, { no: i + 1, line: it.line || String(i + 1), dueEff: due, rcvEff: rcv, late: late, amtPo: amtPo, amtRc: amtRc, pct: p,
+        return Object.assign({}, it, { no: i + 1, line: it.line || String(i + 1), price: price, priceSrc: has(it.price) ? num(it.price) : null, due: per ? it.due : '', rcv: per ? it.rcv : '', dueEff: due, rcvEff: rcv, late: late, amtPo: amtPo, amtRc: amtRc, pct: p,
           denda: p == null || amtPo == null ? 0 : Math.round(amtPo * p), rej: rej, qrej: qrej });
       });
       var lateDays = rows.reduce(function (a, x) { return Math.max(a, x.late || 0); }, 0);
@@ -405,6 +415,8 @@
         fld('Jangka Waktu Kontrak', inp('h.jangka', h.jangka, { ph: 'mis. 2 (DUA) TAHUN' })) +
         fld('Delivery Date (PO/RO) *', inp('h.delivery', h.delivery, { type: 'date', rr: 1 })) +
         fld('Tipe Material', sel('h.tipe', h.tipe, ['Persediaan', 'Non Persediaan'], { rr: 1 })) +
+        fld('Mata Uang Harga', sel('h.mata', h.mata || 'IDR', ['IDR', 'USD'], { rr: 1 })) +
+        (isUsd(d) ? fld('Kurs USD → IDR (Rp per 1 USD) *', inp('h.kurs', h.kurs, { type: 'number', num: 1, step: 'any', cls: 'mono', ph: 'mis. 16250', rr: 1 })) : '') +
         fld('Partial Quantity diizinkan', sel('h.partial', h.partial, ['Ya', 'Tidak'])) +
         fld('Vendor Commitment', sel('h.commit', h.commit, ['Full Delivery', 'Partial Delivery'])) +
         fld('ID Vendor', inp('h.vendorId', h.vendorId, { cls: 'mono' })) +
@@ -428,7 +440,11 @@
         fld('No. urut BASTB / LHPB', inp('h.seq', h.seq, { type: 'number', num: 1, step: '1', cls: 'mono' })) +
         '</div><p class="small muted" style="margin:8px 0 0" id="rcvNoForm">' + noFormHtml(d) + '</p></div>' +
         '<div class="card card-pad rcv-sec"><h4 class="section-title">C. Data Material <span class="small muted">(' + d.items.length + ' baris — tanpa batas; KIMAP terisi otomatis dari data SAP; bisa tempel/paste banyak baris dari Excel)</span></h4>' +
-        '<div class="table-wrap"><table class="grid rcv-items"><thead><tr><th>No</th><th>Line No.</th><th>KIMAP</th><th>Deskripsi Material</th><th>Satuan</th><th>Qty PO/RO</th><th>Qty Diterima</th><th>Harga Satuan (IDR)</th><th>% TKDN</th><th>Tgl Jatuh Tempo<div class="small muted">kosong = Delivery Date</div></th><th>Tgl Penerimaan<div class="small muted">kosong = Tgl Terima</div></th><th>Status</th><th>Catatan</th><th></th></tr></thead><tbody>' +
+        '<div class="rcv-opt"><label class="fleet-fld"><span>Tanggal Jatuh Tempo &amp; Penerimaan</span>' + sel('h.tglMode', perItemDate(d) ? TGL_ITEM : TGL_SAMA, [TGL_SAMA, TGL_ITEM], { rr: 1 }) + '</label>' +
+        '<div class="small muted">' + (perItemDate(d) ? 'Isi per baris. Kolom yang kosong memakai Delivery Date / Tanggal Penerimaan di atas. Klik <b>isi semua</b> di judul kolom untuk menyalin tanggal baris pertama ke semua baris.'
+          : 'Semua item memakai <b>Delivery Date ' + esc(dot(h.delivery) || '—') + '</b> sebagai jatuh tempo &amp; <b>Tanggal Penerimaan ' + esc(dot(h.tglTerima) || '—') + '</b> (Bagian A &amp; B). Pilih <i>Berbeda per item</i> bila ada material yang tanggalnya lain.') + '</div>' +
+        (isUsd(d) ? '<div class="small rcv-kurs">' + (num(h.kurs) > 0 ? 'Harga diisi dalam <b>USD</b> × kurs <b>Rp ' + new Intl.NumberFormat('id-ID').format(num(h.kurs)) + '</b> → nilai di dokumen (BASTB, LHPB, Denda) otomatis dalam IDR.' : '<b style="color:var(--bad)">Isi kurs USD → IDR di Bagian A</b> agar nilai rupiah & denda bisa dihitung.') + '</div>' : '') + '</div>' +
+        '<div class="table-wrap"><table class="grid rcv-items' + (perItemDate(d) ? '' : ' rcv-same') + '"><thead><tr><th>No</th><th>Line No.</th><th>KIMAP</th><th>Deskripsi Material</th><th>Satuan</th><th>Qty PO/RO</th><th>Qty Diterima</th><th>Harga Satuan (' + (isUsd(d) ? 'USD' : 'IDR') + ')</th><th>% TKDN</th><th>Tgl Jatuh Tempo<div class="small muted">kosong = Delivery Date · <a href="#" data-ra="fill-col" data-f="due">isi semua</a></div></th><th>Tgl Penerimaan<div class="small muted">kosong = Tgl Terima · <a href="#" data-ra="fill-col" data-f="rcv">isi semua</a></div></th><th>Status</th><th>Catatan</th><th></th></tr></thead><tbody>' +
         d.items.map(itemRow).join('') + '</tbody></table></div><datalist id="rcvUom">' + UOMS.map(function (u) { return '<option value="' + u + '">'; }).join('') + '</datalist>' +
         '<div class="toolbar" style="margin-top:8px"><button class="btn sm" data-ra="row-add">+ Tambah baris</button><button class="btn sm" data-ra="row-add" data-n="5">+ 5 baris</button>' +
         (oaOf(d) ? '<button class="btn sm primary" data-ra="oa-fill" title="Ganti isi Bagian C dengan daftar material kontrak">Ambil material kontrak ' + esc(d.h.oa) + ' (' + oaLines(oaOf(d)).length + ' item)</button>' : '') +
@@ -504,6 +520,7 @@
       if (!o) return false;
       if (!d.h.vendor) d.h.vendor = o.vendor || '';
       if (!d.h.vendorId) d.h.vendorId = o.vendorCode || '';
+      if (!d.h.mata && o.cur === 'USD') d.h.mata = 'USD';
       if (!d.h.jangka && o.vs && o.ve) d.h.jangka = dot(o.vs) + ' s/d ' + dot(o.ve);
       lookupVendor(d);
       d.items.forEach(function (it) { priceFromOA(d, it); });
@@ -550,6 +567,7 @@
       if (!d.h.perihal) miss.push('Perihal');
       if (!d.h.tglTerima) miss.push('Tanggal Penerimaan');
       if (!d.h.delivery) miss.push('Delivery Date');
+      if (isUsd(d) && !(num(d.h.kurs) > 0)) miss.push('Kurs USD → IDR');
       if (!c.n) miss.push('minimal 1 material');
       if (c.rows.some(function (x) { return !x.d || !has(x.qpo) || !has(x.qrc); })) miss.push('Deskripsi, Qty PO/RO & Qty Diterima tiap material');
       return miss;
@@ -1544,6 +1562,11 @@
       e.preventDefault();
       var act = a.getAttribute('data-ra'), id = a.getAttribute('data-id'), d = R.draft;
       if (act === 'row-add' && d) { for (var ni = +(a.getAttribute('data-n') || 1); ni > 0; ni--) d.items.push({ line: String(d.items.length + 1), st: 'Diterima' }); storeDraft(); rerender(); }
+      else if (act === 'fill-col' && d) {
+        var ff = a.getAttribute('data-f'), src = d.items.map(function (x) { return x[ff]; }).filter(Boolean)[0];
+        if (!src) { toast('Isi dulu tanggal di salah satu baris', true); return; }
+        d.items.forEach(function (x) { x[ff] = src; }); storeDraft(); rerender(); toast('Semua baris: ' + dot(src));
+      }
       else if (act === 'row-del' && d) { d.items.splice(+a.getAttribute('data-i'), 1); if (!d.items.length) d.items.push({ line: '1', st: 'Diterima' }); storeDraft(); rerender(); }
       else if (act === 'oa-fill' && d) {
         if (!itemsEmpty(d) && !confirm('Ganti isi Data Material (Bagian C) dengan daftar material kontrak ' + d.h.oa + '?')) return;
