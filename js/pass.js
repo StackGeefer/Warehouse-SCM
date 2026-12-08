@@ -295,9 +295,7 @@
         }, 'Pass keluar: approve ' + no + ' (' + me() + ')');
         if (dup) { toast('Nomor ' + no + ' sudah dipakai pass lain', true); return; }
         ctx.closeDrawer();
-        toast('Pass ' + no + ' disetujui');
-        var r = find(id);
-        if (r) await downloadPdf(r);
+        toast('Pass ' + no + ' disetujui — PDF bisa diunduh lewat tombol Download PDF');
       } catch (e) { toast('Gagal approve: ' + e.message, true); }
       finally { loading(false); render(); }
     }
