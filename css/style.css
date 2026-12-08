@@ -1187,3 +1187,11 @@ tr.user-row:hover .drag-h { color: var(--brand); }
 .pc-e-err { color: var(--bad); font-size: 13px; min-height: 18px; margin-top: 8px; }
 .pc-e-btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 4px; }
 @media (max-width: 560px) { .pc-e-btns .btn { flex: 1 1 auto; } .pc-e-btns .btn.primary { flex-basis: 100%; order: -1; height: 48px; } }
+
+/* Penerimaan: tanggal sama untuk semua item (kolom tanggal per baris disembunyikan) + mata uang */
+.rcv-opt { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 14px; margin-bottom: 10px; }
+.rcv-opt .fleet-fld { min-width: 230px; margin: 0; }
+.rcv-opt > .small { flex: 1 1 320px; padding-bottom: 8px; }
+.rcv-opt .rcv-kurs { flex-basis: 100%; padding: 7px 10px; background: var(--brand-soft); border-radius: 10px; }
+.rcv-items.rcv-same { min-width: 1420px; }
+.rcv-items.rcv-same th:nth-child(10), .rcv-items.rcv-same th:nth-child(11), .rcv-items.rcv-same td:nth-child(10), .rcv-items.rcv-same td:nth-child(11) { display: none; }
