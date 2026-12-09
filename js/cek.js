@@ -298,9 +298,161 @@
       return hit;
     }
 
+    // ================= Analisa (statistik 7 hari) =================
+    // Unit Inspection: kepatuhan harian per unit & per operator (siapa yang jarang mengisi).
+    // Checklist Perjalanan: jumlah per hari dibanding reservasi (dibuat sesuai keputusan Mandor), status, pembuat, waktu approve.
+    var HARI = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+    function addDays(d, n) { var x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); }
+    function dayLbl(d) { var x = new Date(d + 'T00:00:00'); return HARI[x.getDay()] + ' ' + x.getDate(); }
+    function pctS(a, b) { return b ? Math.round(a / b * 100) + '%' : '—'; }
+    function anaDays() { var end = (C.ana && C.ana.end) || today(), out = []; for (var i = 6; i >= 0; i--) out.push(addDays(end, -i)); return out; }
+    async function renderAnalisa() {
+      var v = view();
+      C.ana = C.ana || { end: today() };
+      v.innerHTML = '<div class="card card-pad muted">Menghitung statistik…</div>';
+      var days = anaDays(), months = {}, res = [];
+      days.forEach(function (d) { months[monthOf(d)] = 1; });
+      try {
+        await ctx.fleet().loadMaster();
+        await Promise.all(Object.keys(months).map(function (m) { return loadMonth(m, true); }).concat([loadIdx()]));
+        // hari sebelum Unit Inspection pertama kali dipakai tidak dihitung "terlewat"
+        var firstM = ((C.idx && C.idx.months) || []).slice().sort()[0];
+        if (firstM) { await loadMonth(firstM).catch(function () {}); (C.months[firstM] || []).forEach(function (r) { if (isUnit(r) && (!C.uStart || r.date < C.uStart)) C.uStart = r.date; }); }
+        var lists = await Promise.all(Object.keys(months).map(function (m) { return ctx.fleet().loadMonth(m, true).catch(function () { return []; }); }));
+        lists.forEach(function (l) { res = res.concat(l || []); });
+      } catch (e) { v.innerHTML = '<div class="card card-pad"><b>Gagal memuat</b><div class="small muted">' + esc(e.message) + '</div></div>'; return; }
+      if (ctx.route() !== 'angber-cek' || ctx.routeArg() !== 'analisa') return;
+      var t0 = today(), inDays = {}; days.forEach(function (d) { inDays[d] = 1; });
+      var live = days.filter(function (d) { return d <= t0; });
+      var units = ((S.fleet && S.fleet.master && S.fleet.master.units) || []);
+      var recs = []; Object.keys(months).forEach(function (m) { (C.months[m] || []).forEach(function (r) { if (inDays[r.date]) recs.push(r); }); });
+      var uRecs = recs.filter(function (r) { return isUnit(r) && r.status !== ST.no; }), tRecs = recs.filter(function (r) { return !isUnit(r); });
+      res = res.filter(function (r) { return inDays[r.date] && r.status !== 'Dibatalkan'; });
+
+      // ---- Unit Inspection ----
+      var grid = units.map(function (u) {
+        var cells = days.map(function (d) { return d > t0 || (C.uStart && d < C.uStart) ? { st: 'future' } : (function (h) { return h ? { st: 'ok', r: h } : { st: d === t0 ? 'today' : 'miss' }; })(unitInsp(u.id, d)); });
+        var done = cells.filter(function (c) { return c.st === 'ok'; }).length, due = cells.filter(function (c) { return c.st === 'ok' || c.st === 'miss'; }).length;
+        var tidak = 0; cells.forEach(function (c) { if (c.r && c.r.pji) tidak += pjiSummary(c.r.pji).t; });
+        return { u: u, cells: cells, done: done, due: due, tidak: tidak };
+      });
+      var perDay = days.map(function (d, i) { return { d: d, n: grid.filter(function (g) { return g.cells[i].st === 'ok'; }).length }; });
+      var nDone = grid.reduce(function (a, g) { return a + g.done; }, 0), nDue = grid.reduce(function (a, g) { return a + g.due; }, 0);
+      var full = grid.filter(function (g) { return g.due && g.done === g.due; }).length;
+      var todayIdx = days.indexOf(t0), todayN = todayIdx >= 0 ? perDay[todayIdx].n : null;
+      var tidakAll = grid.reduce(function (a, g) { return a + g.tidak; }, 0);
+      // per operator / pengemudi: unit utama (driver default di master) & berapa kali mengisi
+      var ops = {};
+      function op(n) { n = String(n || '').trim() || '(tanpa nama)'; return ops[n] || (ops[n] = { name: n, units: {}, filled: 0, miss: 0, due: 0, accounts: {} }); }
+      grid.forEach(function (g) { if (!g.u.driver) return; var o = op(g.u.driver); o.units[g.u.id] = 1; o.miss += g.due - g.done; o.due += g.due; });
+      uRecs.forEach(function (r) { var o = op(r.h && r.h.driver); o.filled++; if (r.createdBy) o.accounts[r.createdBy] = (o.accounts[r.createdBy] || 0) + 1; });
+      var opList = Object.keys(ops).map(function (k) { return ops[k]; }).sort(function (a, b) { return b.miss - a.miss || a.filled - b.filled || a.name.localeCompare(b.name); });
+      var acc = {}; uRecs.forEach(function (r) { var k = r.createdBy || '-'; acc[k] = (acc[k] || 0) + 1; });
+
+      // ---- Checklist Perjalanan ----
+      var cnt = {}; tRecs.forEach(function (r) { cnt[r.status] = (cnt[r.status] || 0) + 1; });
+      var withChk = {}; tRecs.forEach(function (r) { if (r.tripId) withChk[r.tripId] = 1; });
+      var resWith = res.filter(function (r) { return withChk[r.id]; }).length;
+      var apprH = tRecs.filter(function (r) { return r.approvedAt && r.createdAt; }).map(function (r) { return (new Date(r.approvedAt) - new Date(r.createdAt)) / 36e5; });
+      var avgH = apprH.length ? apprH.reduce(function (a, b) { return a + b; }, 0) / apprH.length : null;
+      var tDay = days.map(function (d) { return { d: d, res: res.filter(function (r) { return r.date === d; }).length, chk: tRecs.filter(function (r) { return r.date === d; }).length }; });
+      var mk = {}; tRecs.forEach(function (r) { var k = r.maker ? r.maker.name + '|' + r.maker.role : (r.createdBy || '-') + '|'; var o = mk[k] || (mk[k] = { n: 0, ok: 0, no: 0, pend: 0 }); o.n++; if (r.status === ST.ok) o.ok++; else if (r.status === ST.no) o.no++; else o.pend++; });
+      var byUnit = {}; res.forEach(function (r) { var o = byUnit[r.unit] || (byUnit[r.unit] = { res: 0, chk: 0 }); o.res++; if (withChk[r.id]) o.chk++; });
+      tRecs.forEach(function (r) { if (!r.tripId && r.h) { var o = byUnit[r.h.unit] || (byUnit[r.h.unit] = { res: 0, chk: 0 }); o.chk++; } });
+
+      function kpi(k, val, sub, cls) { return '<div class="kpi"><div class="k">' + k + '</div><div class="v' + (cls ? ' ' + cls : '') + '">' + val + '</div><div class="s">' + sub + '</div></div>'; }
+      function bars(rows, max, series) {
+        max = Math.max(1, max);
+        return '<div class="ana-chart" role="img" aria-label="Grafik per hari"><div class="ana-plot">' +
+          '<div class="ana-grid"><i style="bottom:100%"><span>' + max + '</span></i><i style="bottom:' + (Math.round(max / 2) / max * 100) + '%"><span>' + Math.round(max / 2) + '</span></i><i style="bottom:0"><span>0</span></i></div>' +
+          rows.map(function (r) {
+            return '<div class="ana-col' + (r.d === t0 ? ' today' : '') + (r.d > t0 ? ' future' : '') + '" data-tip="' + esc(r.tip) + '">' +
+              series.map(function (s) { var val = r[s.k] || 0; return '<b class="ana-bar ' + s.cls + '" style="height:' + (val / max * 100) + '%"></b>'; }).join('') + '</div>';
+          }).join('') + '</div><div class="ana-x">' + rows.map(function (r) { return '<span' + (r.d === t0 ? ' class="today"' : '') + '>' + esc(dayLbl(r.d)) + '<small>' + esc(r.lbl) + '</small></span>'; }).join('') + '</div>' +
+          (series.length > 1 ? '<div class="ana-legend">' + series.map(function (s) { return '<span><i class="' + s.cls + '"></i>' + esc(s.name) + '</span>'; }).join('') + '</div>' : '') + '</div>';
+      }
+      var uRows = perDay.map(function (p) { return { d: p.d, n: p.n, lbl: p.d > t0 ? '' : p.n + '/' + units.length, tip: dmy(p.d) + ': ' + (p.d > t0 ? 'belum terjadi' : p.n + ' dari ' + units.length + ' unit sudah Unit Inspection (' + pctS(p.n, units.length) + ')') }; });
+      var tRows = tDay.map(function (p) { return { d: p.d, res: p.res, chk: p.chk, lbl: p.d > t0 ? '' : p.chk + '/' + p.res, tip: dmy(p.d) + ': ' + p.res + ' reservasi jalan · ' + p.chk + ' checklist dibuat' }; });
+      var cellHtml = function (c, d) {
+        if (c.st === 'ok') { var r = c.r, ps = r.pji ? pjiSummary(r.pji) : null; return '<td class="ana-c ok" data-tip="' + esc(dmy(d) + ' · ' + (r.h.driver || '-') + ' · diisi ' + (r.createdBy || '') + ' ' + fmtTime(r.createdAt) + (ps && ps.t ? ' · ' + ps.t + ' item Tidak' : '')) + '"><span>✓</span>' + (ps && ps.t ? '<em>' + ps.t + '</em>' : '') + '</td>'; }
+        if (c.st === 'miss') return '<td class="ana-c miss" data-tip="' + esc(dmy(d) + ' · tidak diisi') + '"><span>✕</span></td>';
+        if (c.st === 'today') return '<td class="ana-c wait" data-tip="Hari ini · belum diisi"><span>…</span></td>';
+        return '<td class="ana-c fut"></td>';
+      };
+      var sorted = grid.slice().sort(function (a, b) { return (a.due ? a.done / a.due : 1) - (b.due ? b.done / b.due : 1) || a.u.id.localeCompare(b.u.id); });
+      var end = C.ana.end;
+      v.innerHTML =
+        '<div class="card card-pad toolbar" style="margin:0 0 14px"><a class="btn sm" href="#/angber-cek">← Daftar</a><b>Analisa 7 hari</b>' +
+        '<button class="btn sm" data-cka="prev" title="Minggu sebelumnya">‹</button><input class="input sm" type="date" id="ckAnaEnd" value="' + esc(end) + '" max="' + esc(t0) + '" title="Tanggal terakhir periode"><button class="btn sm" data-cka="next" title="Minggu berikutnya"' + (end >= t0 ? ' disabled' : '') + '>›</button>' +
+        (end !== t0 ? '<button class="btn sm" data-cka="now">Minggu ini</button>' : '') +
+        '<span class="small muted">' + esc(dmy(days[0])) + ' – ' + esc(dmy(days[6])) + '</span></div>' +
+        // Unit Inspection
+        '<div class="card card-pad ana-sec"><h3 style="margin:0 0 2px">Unit Inspection (F004)</h3><div class="small muted">Wajib diisi setiap hari untuk setiap unit, jalan atau tidak. ' + units.length + ' unit di master armada.' + (C.uStart && days[0] < C.uStart ? ' Hari sebelum ' + esc(dmy(C.uStart)) + ' (awal pemakaian) tidak dihitung.' : '') + '</div>' +
+        '<div class="kpis" style="margin:12px 0">' +
+        kpi('Kepatuhan 7 hari', pctS(nDone, nDue), nDone + ' dari ' + nDue + ' unit-hari terisi', nDue && nDone / nDue < 0.8 ? 'txt-bad' : '') +
+        kpi('Hari ini', todayN == null ? '—' : todayN + '/' + units.length, todayN == null ? 'di luar periode' : 'unit sudah diinspeksi') +
+        kpi('Unit lengkap', full + '/' + units.length, 'tidak pernah terlewat') +
+        kpi('Temuan "Tidak"', tidakAll, 'item F004 bermasalah', tidakAll ? 'txt-bad' : '') + '</div>' +
+        '<div class="ana-two"><div><h4 class="section-title">Unit terinspeksi per hari</h4>' + bars(uRows, units.length, [{ k: 'n', cls: 's1', name: 'Unit terinspeksi' }]) + '</div>' +
+        '<div><h4 class="section-title">Per Operator / Pengemudi <span class="small muted">— paling sering terlewat di atas</span></h4><div class="table-wrap"><table class="grid ana-ops"><thead><tr><th>Nama</th><th>Unit utama</th><th class="num">Mengisi</th><th class="num">Terlewat</th></tr></thead><tbody>' +
+        opList.map(function (o) { return '<tr><td><b>' + esc(o.name) + '</b>' + (Object.keys(o.accounts).length ? '<div class="small muted">akun ' + esc(Object.keys(o.accounts).join(', ')) + '</div>' : '') + '</td><td class="mono small">' + esc(Object.keys(o.units).join(', ') || '—') + '</td><td class="num">' + o.filled + '</td><td class="num">' + (o.due ? (o.miss ? '<b class="txt-bad">' + o.miss + '</b> / ' + o.due : '<span class="badge ok">0</span>') : '—') + '</td></tr>'; }).join('') +
+        '</tbody></table></div><div class="small muted" style="margin-top:6px">Mengisi = jumlah Unit Inspection dengan nama ini sebagai Operator/Pengemudi. Terlewat = hari unit utamanya tidak diinspeksi.</div></div></div>' +
+        '<h4 class="section-title" style="margin-top:16px">Per unit per hari <span class="small muted">— ✓ terisi (angka merah = item Tidak) · ✕ tidak diisi · … hari ini belum</span></h4>' +
+        '<div class="table-wrap"><table class="grid ana-mx"><thead><tr><th>Unit</th><th>Pengemudi</th>' + days.map(function (d) { return '<th class="c' + (d === t0 ? ' today' : '') + '">' + esc(dayLbl(d)) + '</th>'; }).join('') + '<th class="num">Terisi</th></tr></thead><tbody>' +
+        sorted.map(function (g) { return '<tr><td><b class="mono">' + esc(g.u.id) + '</b><div class="small muted">' + esc(g.u.type || '') + '</div></td><td class="small">' + esc(g.u.driver || '—') + '</td>' + g.cells.map(function (c, i) { return cellHtml(c, days[i]); }).join('') + '<td class="num"><b class="' + (g.due && g.done < g.due ? 'txt-bad' : '') + '">' + g.done + '/' + g.due + '</b><div class="small muted">' + pctS(g.done, g.due) + '</div></td></tr>'; }).join('') +
+        '</tbody></table></div>' +
+        (Object.keys(acc).length ? '<div class="small muted" style="margin-top:8px">Diisi lewat akun: ' + Object.keys(acc).sort(function (a, b) { return acc[b] - acc[a]; }).map(function (k) { return '<b>' + esc(k) + '</b> ' + acc[k]; }).join(' · ') + '</div>' : '') + '</div>' +
+        // Checklist Perjalanan
+        '<div class="card card-pad ana-sec" style="margin-top:14px"><h3 style="margin:0 0 2px">Checklist Perjalanan (F001 + F003 + JMP)</h3><div class="small muted">Dibuat Dispatcher / HSSE untuk perjalanan yang ditentukan Mandor — perbandingan dengan reservasi hanya sebagai informasi.</div>' +
+        '<div class="kpis" style="margin:12px 0">' +
+        kpi('Checklist dibuat', tRecs.length, (cnt[ST.ok] || 0) + ' disetujui · ' + ((cnt[ST.pending] || 0) + (cnt[ST.review] || 0)) + ' menunggu · ' + (cnt[ST.no] || 0) + ' ditolak') +
+        kpi('Reservasi jalan', res.length, resWith + ' punya checklist (' + pctS(resWith, res.length) + ')') +
+        kpi('Rata-rata approve', avgH == null ? '—' : avgH < 1 ? Math.round(avgH * 60) + ' mnt' : (Math.round(avgH * 10) / 10) + ' jam', 'sejak checklist dibuat') +
+        kpi('JMP wajib', tRecs.filter(function (r) { return r.jmpNeed; }).length, 'perjalanan dengan JMP') + '</div>' +
+        '<div class="ana-two"><div><h4 class="section-title">Reservasi vs checklist per hari</h4>' + bars(tRows, Math.max.apply(null, tDay.map(function (p) { return Math.max(p.res, p.chk); }).concat([1])), [{ k: 'res', cls: 's0', name: 'Reservasi jalan' }, { k: 'chk', cls: 's1', name: 'Checklist dibuat' }]) + '</div>' +
+        '<div><h4 class="section-title">Per pembuat</h4><div class="table-wrap"><table class="grid"><thead><tr><th>Dibuat oleh</th><th class="num">Jumlah</th><th class="num">Disetujui</th><th class="num">Menunggu</th><th class="num">Ditolak</th></tr></thead><tbody>' +
+        (Object.keys(mk).length ? Object.keys(mk).sort(function (a, b) { return mk[b].n - mk[a].n; }).map(function (k) { var p = k.split('|'), o = mk[k]; return '<tr><td><b>' + esc(p[0]) + '</b>' + (p[1] ? ' <span class="small muted">' + esc(p[1]) + '</span>' : '') + '</td><td class="num"><b>' + o.n + '</b></td><td class="num">' + o.ok + '</td><td class="num">' + o.pend + '</td><td class="num">' + (o.no ? '<b class="txt-bad">' + o.no + '</b>' : 0) + '</td></tr>'; }).join('') : '<tr><td colspan="5" class="muted center">Belum ada checklist di periode ini.</td></tr>') +
+        '</tbody></table></div>' +
+        '<h4 class="section-title" style="margin-top:12px">Per unit</h4><div class="table-wrap"><table class="grid"><thead><tr><th>Unit</th><th class="num">Reservasi</th><th class="num">Checklist</th></tr></thead><tbody>' +
+        (Object.keys(byUnit).length ? Object.keys(byUnit).sort(function (a, b) { return byUnit[b].res - byUnit[a].res || a.localeCompare(b); }).map(function (k) { var o = byUnit[k]; return '<tr><td class="mono"><b>' + esc(k) + '</b></td><td class="num">' + o.res + '</td><td class="num">' + o.chk + '</td></tr>'; }).join('') : '<tr><td colspan="3" class="muted center">Tidak ada reservasi.</td></tr>') +
+        '</tbody></table></div></div></div></div>';
+      bindTips(v);
+    }
+    // tooltip ringan untuk grafik & sel tabel
+    function bindTips(el) {
+      var tip = document.getElementById('anaTip');
+      if (!tip) { tip = document.createElement('div'); tip.id = 'anaTip'; tip.className = 'ana-tip'; document.body.appendChild(tip); }
+      function show(e) {
+        var t = e.target.closest && e.target.closest('[data-tip]');
+        if (!t || !el.contains(t)) { tip.style.display = 'none'; return; }
+        tip.textContent = t.getAttribute('data-tip'); tip.style.display = 'block';
+        var b = t.getBoundingClientRect(), w = tip.offsetWidth;
+        tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, b.left + b.width / 2 - w / 2)) + 'px';
+        tip.style.top = Math.max(8, b.top - tip.offsetHeight - 8) + 'px';
+      }
+      el.addEventListener('mouseover', show);
+      el.addEventListener('click', show);
+      el.addEventListener('mouseleave', function () { tip.style.display = 'none'; });
+    }
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-cka]'); if (!b || ctx.route() !== 'angber-cek' || ctx.routeArg() !== 'analisa') return;
+      var a = b.getAttribute('data-cka'), end = (C.ana && C.ana.end) || today();
+      C.ana = C.ana || {};
+      if (a === 'prev') C.ana.end = addDays(end, -7);
+      else if (a === 'next') { var n = addDays(end, 7); C.ana.end = n > today() ? today() : n; }
+      else if (a === 'now') C.ana.end = today();
+      renderAnalisa();
+    });
+    document.addEventListener('change', function (e) {
+      if (e.target.id !== 'ckAnaEnd' || !e.target.value) return;
+      C.ana = C.ana || {}; C.ana.end = e.target.value > today() ? today() : e.target.value; renderAnalisa();
+    });
+    window.addEventListener('hashchange', function () { var t = document.getElementById('anaTip'); if (t) t.style.display = 'none'; });
+
     // ================= Halaman =================
     async function render() {
       var arg = ctx.routeArg();
+      if (arg === 'analisa') return renderAnalisa();
       if (arg === 'baru') return renderNew();
       if (arg === 'unit') return renderUnitNew();
       if (arg && arg.indexOf('edit-') === 0) return renderEdit(arg.slice(5));
@@ -332,6 +484,7 @@
         '<div class="card card-pad toolbar" style="margin:0 0 14px">' +
         '<label class="small muted">Bulan <input class="input sm" type="month" id="ckMonth" value="' + esc(C.month || '') + '" title="Kosong = bulan ini & bulan lalu"></label>' +
         '<button class="btn sm" data-ck="refresh">Muat ulang</button>' +
+        '<a class="btn sm" href="#/angber-cek/analisa" title="Statistik 7 hari: Unit Inspection per unit & operator, Checklist Perjalanan">Analisa</a>' +
         (uTab && units.length ? '<button class="btn sm" data-ck="excel-unit">Export Excel rekap</button>' : '') +
         '<button class="btn sm" data-ck="excel-year" data-y="' + yNow + '" title="Checklist Perjalanan + Unit Inspection setahun penuh — untuk arsip">Download Excel 1 tahun (' + yNow + ')</button>' +
         '<span class="spacer"></span>' +

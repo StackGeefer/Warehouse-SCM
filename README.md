@@ -254,6 +254,8 @@ Di bawah kolom **Call RO** selalu tampil saran: `pemakaian/bulan × (cover + lea
 - Tidak ada Review HSSE lagi: diajukan → **Menunggu Approval** (Mandor / Owner / Co-Owner; TTD pejabat ganjil Owner / genap Co-Owner).
 - **Operator** hanya Create Unit Inspection.
 
+- **Analisa (Checklist Inspection)**: tombol **Analisa** → statistik 7 hari (bisa mundur per minggu). Unit Inspection: kepatuhan %, grafik unit terinspeksi per hari, tabel per Operator/Pengemudi (paling sering terlewat di atas) & matriks unit × hari (✓/✕, temuan "Tidak"). Checklist Perjalanan: jumlah & status, reservasi vs checklist per hari, per pembuat, per unit, rata-rata waktu approve.
+
 ## Physical Check & Checklist Inspection — Checklist Gudang
 - Menu **Physical Check** menjadi **Physical Check & Checklist Inspection** dengan dua tab: **Physical Check** & **Checklist Gudang** (`#/pcg`).
 - **Ceklist Kondisi Warehouse**: Pagar (5), Bangunan Area Warehouse 01–07 (Pintu/Dinding/Atap), Tools & Alat Angkat (Forklift 01–03, Trolley, Hand Jack Pallet, Overhead Crane), Lain-lain (Kelistrikan, Lampu Penerangan) → **Baik / Rusak** + keterangan + **foto** (kamera / galeri, dikompres otomatis).
