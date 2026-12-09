@@ -1195,3 +1195,38 @@ tr.user-row:hover .drag-h { color: var(--brand); }
 .rcv-opt .rcv-kurs { flex-basis: 100%; padding: 7px 10px; background: var(--brand-soft); border-radius: 10px; }
 .rcv-items.rcv-same { min-width: 1420px; }
 .rcv-items.rcv-same th:nth-child(10), .rcv-items.rcv-same th:nth-child(11), .rcv-items.rcv-same td:nth-child(10), .rcv-items.rcv-same td:nth-child(11) { display: none; }
+
+/* Checklist Inspection: Analisa 7 hari */
+.txt-bad { color: var(--bad); }
+.ana-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 900px) { .ana-two { grid-template-columns: minmax(0, 1fr); } }
+.ana-chart { padding: 6px 0 0 28px; }
+.ana-plot { position: relative; height: 180px; display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; align-items: end; border-bottom: 1px solid var(--line); }
+.ana-grid { position: absolute; inset: 0; pointer-events: none; }
+.ana-grid i { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--line-2); }
+.ana-grid span { position: absolute; left: -28px; transform: translateY(-50%); font-size: 10.5px; color: var(--muted); font-style: normal; width: 22px; text-align: right; }
+.ana-col { position: relative; height: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 2px; cursor: default; border-radius: 6px; }
+.ana-col:hover { background: var(--surface-2); }
+.ana-bar { display: block; width: min(34px, 60%); min-height: 0; border-radius: 4px 4px 0 0; }
+.ana-col .ana-bar + .ana-bar { width: min(22px, 38%); }
+.ana-col .ana-bar:first-child:not(:only-child) { width: min(22px, 38%); }
+.ana-bar.s1, .ana-legend i.s1 { background: var(--brand); }
+.ana-bar.s0, .ana-legend i.s0 { background: #a3b1c2; }
+.ana-x { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin-top: 4px; }
+.ana-x span { text-align: center; font-size: 11.5px; color: var(--muted); font-weight: 700; }
+.ana-x span.today { color: var(--brand); }
+.ana-x small { display: block; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.ana-legend { display: flex; gap: 14px; margin-top: 8px; font-size: 12px; color: var(--ink-2); }
+.ana-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.ana-mx { min-width: 760px; }
+.ana-mx th.today { color: var(--brand); }
+.ana-mx td.ana-c { text-align: center; font-weight: 800; position: relative; width: 62px; }
+.ana-c span { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; font-size: 13px; }
+.ana-c.ok span { background: var(--ok-soft); color: var(--ok); }
+.ana-c.miss span { background: var(--bad-soft); color: var(--bad); }
+.ana-c.wait span { background: var(--line-2); color: var(--muted); }
+.ana-c em { position: absolute; top: 3px; right: 8px; font-style: normal; font-size: 10px; color: var(--bad); }
+.ana-tip { position: fixed; z-index: 300; display: none; max-width: 280px; background: var(--ink, #0f172a); color: #fff; font-size: 12px; line-height: 1.35; padding: 6px 9px; border-radius: 8px; pointer-events: none; box-shadow: 0 6px 20px rgba(0, 0, 0, .25); }
+[data-theme="dark"] .ana-bar.s0, [data-theme="dark"] .ana-legend i.s0 { background: #5b6b80; }
+[data-theme="dark"] .ana-tip { background: #e2e8f0; color: #0f172a; }
+@media (max-width: 560px) { .ana-sec .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .ana-sec .kpi { padding: 10px 12px; } .ana-sec .kpi .v { font-size: 19px; } }
