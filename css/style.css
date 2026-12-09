@@ -617,6 +617,9 @@ tr.oa-other td{opacity:.72}
 .sign-preview img { max-width: 220px; max-height: 80px; }
 .sign-grid { display: grid; grid-template-columns: 260px 1fr; gap: 16px; align-items: start; }
 .pass-table td { vertical-align: top; }
+.pass-q { flex: 1 1 340px; min-width: 220px; max-width: 560px; }
+.pass-q .input { width: 100%; }
+.pass-hit { color: var(--ink); background: color-mix(in srgb, var(--brand) 12%, transparent); border-radius: 4px; padding: 1px 4px; margin-top: 2px; }
 @media (max-width: 960px) { .pass-grid { grid-template-columns: 1fr 1fr; } .sign-grid { grid-template-columns: 1fr; } }
 .manual-grid { display: grid; grid-template-columns: 1.1fr 2fr .7fr .7fr auto; gap: 10px 12px; align-items: end; }
 .manual-row td { background: #fffaf5; }
