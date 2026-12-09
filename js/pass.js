@@ -133,17 +133,40 @@
       var cnt = {};
       all.forEach(function (r) { cnt[r.status] = (cnt[r.status] || 0) + 1; });
       var tabs = [ST.pending, ST.ok, ST.no, ST.cancel, 'Semua'];
-      var list = P.filt === 'Semua' ? all : all.filter(function (r) { return r.status === P.filt; });
       var mySign = P.signs.users[S.user.id];
       v.innerHTML = (ro() ? '' : manualCard()) +
         (canApprove() && !mySign ? '<div class="card card-pad remind-card">Anda belum mengatur <b>nama &amp; tanda tangan</b> untuk Pass Keluar. Atur di <a href="#/pengaturan">Pengaturan → Tanda tangan Pass Keluar</a> sebelum approve.</div>' : '') +
-        '<div class="card card-pad toolbar" style="margin-bottom:14px">' + tabs.map(function (t) {
-          var n = t === 'Semua' ? all.length : (cnt[t] || 0);
-          return '<span class="chip-toggle' + (P.filt === t ? ' on' : '') + '" data-pa="tab" data-v="' + esc(t) + '">' + esc(t) + ' <b>' + n + '</b></span>';
-        }).join('') + '<span class="spacer"></span><button class="btn" data-pa="refresh">Muat ulang</button>' + (ro() ? '' : '<a class="btn primary" href="#/call-order">+ Ajukan dari Call Order</a>') + '</div>' +
-        (list.length ? '<div class="card"><div class="table-wrap"><table class="grid pass-table"><thead><tr><th>No. Pass / Tanggal</th><th>Dikirim ke</th><th>Material</th><th>Kendaraan / Driver</th><th>Pemohon → Penerima</th><th>Status</th><th></th></tr></thead><tbody>' +
+        '<div class="card card-pad" style="margin-bottom:14px"><div class="toolbar"><div class="pass-q"><input class="input" id="passQ" type="search" placeholder="Cari material, KIMAP, user, tujuan, no. pass, kendaraan, driver…" value="' + esc(P.q || '') + '" autocomplete="off"></div>' +
+        '<span class="spacer"></span><button class="btn" data-pa="refresh">Muat ulang</button>' + (ro() ? '' : '<a class="btn primary" href="#/call-order">+ Ajukan dari Call Order</a>') + '</div>' +
+        '<div class="toolbar" id="passTabs" style="margin-top:10px"></div></div>' +
+        '<div id="passList"></div>';
+      P.all = all; P.tabs = tabs;
+      drawList();
+    }
+    // ---------- pencarian bebas: material (deskripsi/KIMAP/keterangan), user, tujuan, no. pass, kendaraan, driver ----------
+    function norm(x) { return String(x == null ? '' : x).toLowerCase(); }
+    function terms() { return norm(P.q).split(/\s+/).filter(Boolean); }
+    function itemText(x) { return norm([x.d, x.m, x.note, x.u].join(' ')); }
+    function recText(r) {
+      return norm([r.no, r.date, dmy(r.date), r.from, r.to, r.ref, r.vehicle, r.driver, r.requester, r.receiver, r.createdBy, r.senderName, r.approvedBy, r.updatedBy, r.rejectBy, r.rejectNote, r.status].join(' ')) + ' ' + r.items.map(itemText).join(' ');
+    }
+    function matches(r) { var t = terms(); if (!t.length) return true; var s = recText(r); return t.every(function (w) { return s.indexOf(w) >= 0; }); }
+    function drawList() {
+      var tb = document.getElementById('passTabs'), box = document.getElementById('passList');
+      if (!tb || !box) return;
+      var hit = P.all.filter(matches), cnt = {};
+      hit.forEach(function (r) { cnt[r.status] = (cnt[r.status] || 0) + 1; });
+      tb.innerHTML = P.tabs.map(function (t) {
+        var n = t === 'Semua' ? hit.length : (cnt[t] || 0);
+        return '<span class="chip-toggle' + (P.filt === t ? ' on' : '') + '" data-pa="tab" data-v="' + esc(t) + '">' + esc(t) + ' <b>' + n + '</b></span>';
+      }).join('') + (terms().length ? '<span class="small muted">hasil pencarian "' + esc(P.q.trim()) + '": ' + hit.length + ' pass</span>' : '');
+      var list = P.filt === 'Semua' ? hit : hit.filter(function (r) { return r.status === P.filt; });
+      var other = terms().length && !list.length && hit.length ? P.tabs.filter(function (t) { return t !== 'Semua' && cnt[t]; }) : [];
+      box.innerHTML = list.length ? '<div class="card"><div class="table-wrap"><table class="grid pass-table"><thead><tr><th>No. Pass / Tanggal</th><th>Dikirim ke</th><th>Material</th><th>Kendaraan / Driver</th><th>Pemohon → Penerima</th><th>Status</th><th></th></tr></thead><tbody>' +
           list.map(rowHtml).join('') + '</tbody></table></div></div>'
-          : '<div class="card empty"><h3>Tidak ada pass ' + esc(P.filt === 'Semua' ? '' : P.filt.toLowerCase()) + '</h3><p>Pilih material di <b>Cari Material</b> → centang <b>OUT</b> → isi di <b>Call Order</b> bagian Material Keluar → Ajukan.</p></div>');
+        : terms().length ? '<div class="card empty"><h3>Tidak ada pass ' + esc(P.filt === 'Semua' ? '' : P.filt.toLowerCase() + ' ') + 'yang cocok dengan "' + esc(P.q.trim()) + '"</h3>' +
+            (other.length ? '<p>Ditemukan di tab ' + other.map(function (t) { return '<a href="#" data-pa="tab" data-v="' + esc(t) + '"><b>' + esc(t) + '</b> (' + cnt[t] + ')</a>'; }).join(', ') + '.</p>' : '<p>Coba kata kunci lain.</p>') + '</div>'
+        : '<div class="card empty"><h3>Tidak ada pass ' + esc(P.filt === 'Semua' ? '' : P.filt.toLowerCase()) + '</h3><p>Pilih material di <b>Cari Material</b> → centang <b>OUT</b> → isi di <b>Call Order</b> bagian Material Keluar → Ajukan.</p></div>';
     }
     function rowHtml(r) {
       var acts = ['<button class="btn sm" data-pa="pdf" data-id="' + esc(r.id) + '">' + (r.status === ST.ok ? 'Download PDF' : 'Preview') + '</button>'];
@@ -152,10 +175,14 @@
       if (r.status === ST.pending && (r.createdById === S.user.id || canApprove())) acts.push('<button class="btn sm" data-pa="cancel" data-id="' + esc(r.id) + '">Batalkan</button>');
       // Hapus pass yang sudah di-approve: khusus Owner Utama
       if (r.status === ST.ok && ctx.isMainOwner()) acts.push('<button class="btn sm danger" data-pa="delete" data-id="' + esc(r.id) + '" title="Hapus permanen (khusus Owner Utama)">Hapus</button>');
-      var first = r.items[0] || {};
+      var first = r.items[0] || {}, t = terms();
+      var hitItems = t.length ? r.items.filter(function (x) { var s = itemText(x); return t.some(function (w) { return s.indexOf(w) >= 0; }); }) : [];
+      var matHtml = hitItems.length
+        ? hitItems.slice(0, 4).map(function (x) { return '<div class="small pass-hit">' + esc(qty(x.qty) + ' ' + (x.u || '') + ' ' + (x.d || '')) + (x.m ? ' <span class="mono muted">' + esc(x.m) + '</span>' : '') + '</div>'; }).join('') + (hitItems.length > 4 ? '<div class="small muted">+' + (hitItems.length - 4) + ' lagi</div>' : '')
+        : '<div class="small muted">' + esc(qty(first.qty) + ' ' + (first.u || '') + ' ' + (first.d || '')) + (r.items.length > 1 ? ' …' : '') + '</div>';
       return '<tr><td><b class="mono">' + esc(r.no || '—') + '</b><div class="small">' + esc(dmy(r.date)) + '</div></td>' +
         '<td>' + esc(r.to) + (r.ref ? '<div class="small muted">Ref: ' + esc(r.ref) + '</div>' : '') + '</td>' +
-        '<td><b>' + r.items.length + '</b> item<div class="small muted">' + esc(qty(first.qty) + ' ' + (first.u || '') + ' ' + (first.d || '')) + (r.items.length > 1 ? ' …' : '') + '</div></td>' +
+        '<td><b>' + r.items.length + '</b> item' + matHtml + '</td>' +
         '<td>' + esc(r.vehicle) + '<div class="small muted">' + esc(r.driver) + '</div></td>' +
         '<td>' + esc(r.requester) + ' → ' + esc(r.receiver) + '<div class="small muted">diajukan ' + esc(r.createdBy) + ' · ' + esc(fmtTime(r.createdAt)) + '</div></td>' +
         '<td>' + badge(r.status) + (r.status === ST.ok ? '<div class="small muted">' + esc(r.senderName) + ' · ' + esc(fmtTime(r.approvedAt)) + '</div>' : '') +
@@ -514,12 +541,17 @@
     }
 
     // ---------- Event ----------
+    var qT = null;
+    document.addEventListener('input', function (e) {
+      if (e.target.id !== 'passQ') return;
+      P.q = e.target.value; clearTimeout(qT); qT = setTimeout(drawList, 120);
+    });
     document.addEventListener('click', function (e) {
       var a = e.target.closest('[data-pa]');
       if (!a) return;
       e.preventDefault();
       var act = a.getAttribute('data-pa'), id = a.getAttribute('data-id'), r = id ? find(id) : null;
-      if (act === 'tab') { P.filt = a.getAttribute('data-v'); render(); }
+      if (act === 'tab') { e.preventDefault(); P.filt = a.getAttribute('data-v'); drawList(); }
       else if (act === 'refresh') render(true);
       else if (act === 'pdf' && r) downloadPdf(r);
       else if (act === 'approve') openApprove(id);
