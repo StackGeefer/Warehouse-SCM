@@ -241,7 +241,10 @@
     // ---------- form baru dari Riwayat Armada ----------
     // Unit Inspection (F004): wajib setiap hari untuk setiap unit, jalan atau tidak
     // Divisi selalu SCM; Departemen Angkutan Berat, khusus Forklift = Warehouse
-    function deptFor(h) { return /forklift/i.test(h.jenis || '') || /^FL[-\s]?\d/i.test(h.unit || '') ? 'Warehouse' : 'Angkutan Berat'; }
+    function isFork(unit, jenis) { return /forklift/i.test(jenis || '') || /^FL[-\s]?\d/i.test(unit || ''); }
+    function deptFor(h) { return isFork(h.unit, h.jenis) ? 'Warehouse' : 'Angkutan Berat'; }
+    // Forklift tidak ikut Checklist Inspection (Unit Inspection, Checklist Perjalanan & Analisa)
+    function ckUnits() { return ((S.fleet && S.fleet.master && S.fleet.master.units) || []).filter(function (u) { return !isFork(u.id, u.type); }); }
     // Unit Inspection terakhir unit ini sebelum tanggal tsb (untuk melanjutkan isian kemarin)
     function lastUnitInsp(unit, date) {
       var hit = null;
@@ -324,10 +327,10 @@
       if (ctx.route() !== 'angber-cek' || ctx.routeArg() !== 'analisa') return;
       var t0 = today(), inDays = {}; days.forEach(function (d) { inDays[d] = 1; });
       var live = days.filter(function (d) { return d <= t0; });
-      var units = ((S.fleet && S.fleet.master && S.fleet.master.units) || []);
+      var units = ckUnits();
       var recs = []; Object.keys(months).forEach(function (m) { (C.months[m] || []).forEach(function (r) { if (inDays[r.date]) recs.push(r); }); });
-      var uRecs = recs.filter(function (r) { return isUnit(r) && r.status !== ST.no; }), tRecs = recs.filter(function (r) { return !isUnit(r); });
-      res = res.filter(function (r) { return inDays[r.date] && r.status !== 'Dibatalkan'; });
+      var uRecs = recs.filter(function (r) { return isUnit(r) && r.status !== ST.no && !isFork(r.h.unit, r.h.jenis); }), tRecs = recs.filter(function (r) { return !isUnit(r) && !isFork(r.h.unit, r.h.jenis); });
+      res = res.filter(function (r) { return inDays[r.date] && r.status !== 'Dibatalkan' && !isFork(r.unit, r.jenis); });
 
       // ---- Unit Inspection ----
       var grid = units.map(function (u) {
@@ -509,7 +512,7 @@
     }
     // Kepatuhan harian: unit yang sudah / belum Unit Inspection hari ini
     function dailyHtml() {
-      var units = ((S.fleet && S.fleet.master && S.fleet.master.units) || []), d = today();
+      var units = ckUnits(), d = today();
       if (!units.length) return '<div id="ckDaily"></div>';
       var done = units.filter(function (u) { return unitInsp(u.id, d); });
       var miss = units.filter(function (u) { return !unitInsp(u.id, d); });
@@ -562,7 +565,7 @@
       var trips = [];
       try {
         await ctx.fleet().loadMaster();
-        trips = (await ctx.fleet().loadMonth(monthOf(C.tripDate), true)).filter(function (r) { return r.date === C.tripDate && r.status !== 'Dibatalkan'; });
+        trips = (await ctx.fleet().loadMonth(monthOf(C.tripDate), true)).filter(function (r) { return r.date === C.tripDate && r.status !== 'Dibatalkan' && !isFork(r.unit, r.jenis); });
         await loadMonth(monthOf(C.tripDate));
       } catch (e) { v.innerHTML = '<div class="card card-pad"><b>Gagal memuat Riwayat Armada</b><div class="small muted">' + esc(e.message) + '</div></div>'; return; }
       var done = {};
@@ -607,7 +610,7 @@
       C.unitDate = C.unitDate || today();
       v.innerHTML = '<div class="card card-pad muted">Memuat daftar armada…</div>';
       var units = [];
-      try { units = ((await ctx.fleet().loadMaster()).units || []); await Promise.all([loadMonth(monthOf(C.unitDate), true), loadMonth(prevMonth(monthOf(C.unitDate)))]); }
+      try { await ctx.fleet().loadMaster(); units = ckUnits(); await Promise.all([loadMonth(monthOf(C.unitDate), true), loadMonth(prevMonth(monthOf(C.unitDate)))]); }
       catch (e) { v.innerHTML = '<div class="card card-pad"><b>Gagal memuat</b><div class="small muted">' + esc(e.message) + '</div></div>'; return; }
       C.units = units;
       v.innerHTML = '<div class="card card-pad"><div class="toolbar"><a class="btn sm" href="#/angber-cek" data-ck="back">← Daftar</a><h3 style="margin:0">Create Unit Inspection — pilih unit</h3></div>' +
@@ -1374,7 +1377,7 @@
         });
         ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: cols.length } };
         // Sheet 2: kepatuhan harian (unit x tanggal)
-        var units = ((S.fleet && S.fleet.master && S.fleet.master.units) || []).map(function (u) { return u.id; });
+        var units = ckUnits().map(function (u) { return u.id; });
         rows.forEach(function (r) { if (units.indexOf(r.h.unit) < 0) units.push(r.h.unit); });
         var days = [];
         ms.forEach(function (m) {
@@ -1453,7 +1456,7 @@
             return [i + 1, r.no, dd(r.date), r.h.unit, r.h.nopol || '', r.h.jenis || '', r.h.driver || '', ps.y, ps.t, ps.na, bad.join('; ') || '-', r.pji.cat || '', r.createdBy || '', dt(r.createdAt)];
           }), [[3, 'dd/mm/yyyy'], [14, 'dd/mm/yyyy hh:mm']]);
         // Kepatuhan Unit Inspection per bulan (jumlah hari diinspeksi per unit)
-        var uids = ((S.fleet && S.fleet.master && S.fleet.master.units) || []).map(function (u) { return u.id; });
+        var uids = ckUnits().map(function (u) { return u.id; });
         units.forEach(function (r) { if (uids.indexOf(r.h.unit) < 0) uids.push(r.h.unit); });
         var has = {}; units.forEach(function (r) { has[r.h.unit + '|' + r.date] = 1; });
         var wk = wb.addWorksheet('Kepatuhan ' + y);
