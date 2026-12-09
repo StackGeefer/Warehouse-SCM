@@ -346,7 +346,7 @@
       var tidakAll = grid.reduce(function (a, g) { return a + g.tidak; }, 0);
       // per operator / pengemudi: unit utama (driver default di master) & berapa kali mengisi
       var ops = {};
-      function op(n) { n = String(n || '').trim() || '(tanpa nama)'; return ops[n] || (ops[n] = { name: n, units: {}, filled: 0, miss: 0, due: 0, accounts: {} }); }
+      function op(n) { n = canonName(n) || '(tanpa nama)'; var k = n.toLowerCase(); return ops[k] || (ops[k] = { name: n, units: {}, filled: 0, miss: 0, due: 0, accounts: {} }); }
       grid.forEach(function (g) { if (!g.u.driver) return; var o = op(g.u.driver); o.units[g.u.id] = 1; o.miss += g.due - g.done; o.due += g.due; });
       uRecs.forEach(function (r) { var o = op(r.h && r.h.driver); o.filled++; if (r.createdBy) o.accounts[r.createdBy] = (o.accounts[r.createdBy] || 0) + 1; });
       var opList = Object.keys(ops).map(function (k) { return ops[k]; }).sort(function (a, b) { return b.miss - a.miss || a.filled - b.filled || a.name.localeCompare(b.name); });
@@ -779,6 +779,15 @@
         fld('Catatan', '<textarea class="input" rows="2" data-ckf="pji.cat">' + esc(f.pji.cat || '') + '</textarea>', 'wide') + '</div>';
     }
     // pilihan Operator / Pengemudi: default driver unit (master armada), driver lain (jenis sama dulu), atau ketik manual
+    // nama operator/pengemudi diseragamkan: buang akhiran "/operator", "/ helper", spasi ganda; ejaan ikut master bila cocok
+    function canonName(n) {
+      n = String(n || '').replace(/\s*\/.*$/, '').replace(/\s+/g, ' ').trim();
+      if (!n) return '';
+      var M = (S.fleet && S.fleet.master) || {}, lo = n.toLowerCase(), hit = '';
+      (M.drivers || []).map(function (d) { return d.name; }).concat((M.units || []).map(function (u) { return u.driver; }), (M.helpers || []).map(function (d) { return d && d.name || d; }))
+        .forEach(function (x) { if (!hit && x && String(x).trim().toLowerCase() === lo) hit = String(x).trim(); });
+      return hit || n;
+    }
     function driverSel(f) {
       var M = (S.fleet && S.fleet.master) || {}, units = M.units || [], drivers = M.drivers || [];
       var u = units.filter(function (x) { return x.id === f.h.unit; })[0] || {}, type = (u.type || f.h.jenis || '').toLowerCase();
@@ -851,6 +860,7 @@
 
     function validate(f) {
       var miss = [];
+      if (f.h.driver) f.h.driver = canonName(f.h.driver);
       if (!f.group && (!f.h.unit || !f.h.driver)) miss.push('Unit & nama ' + (isUnit(f) ? 'operator/pengemudi' : 'pengemudi'));
       if (hasPji(f)) {
         var ps = pjiSummary(f.pji);
