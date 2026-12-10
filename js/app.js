@@ -51,7 +51,7 @@
   };
 
   // Repo GitHub tempat data website disimpan (bisa diganti di Pengaturan)
-  var APP_VERSION = '20261212d'; // samakan dengan ?v= di index.html setiap rilis
+  var APP_VERSION = '20261212e'; // samakan dengan ?v= di index.html setiap rilis
   var DEFAULT_REPO = 'StackGeefer/Warehouse-SCM';
   var GH_BRANCH = 'main';
   var RECENT_MS = 15 * 60 * 1000;
@@ -339,7 +339,7 @@
     if (!routeAllowed(r.name)) { location.replace('#/' + home); return; }
     $$('#nav a').forEach(function (a) {
       var rn = a.getAttribute('data-route');
-      a.classList.toggle('active', rn === r.name || (rn === 'pc' && r.name === 'pcg'));
+      a.classList.toggle('active', rn === r.name || (rn === 'pc' && r.name === 'pcg') || (rn === 'rk' && r.name === 'bbm'));
       a.classList.toggle('hidden', !routeAllowed(rn));
     });
     document.body.classList.toggle('ro-view', isLihat());
