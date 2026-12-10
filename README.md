@@ -204,6 +204,7 @@ Menu **Monitoring RK & Kontrak** dan **Monitoring BBM** (di bawah Physical Check
 - **Kontrak Sewa**: HTE (Picker Trailer & Low Bed, OA 4650017188), Vacuum Truck (OA 4650017173), Crane 55 T & Truck Tronton (OA 4710001646) — GL 6001010150 Heavy Equipment Rental, CC BS114110. Per bulan: Status, No. PR / RO / SA / Invoice + nilainya, keterangan. Status otomatis mengikuti nomor yang diisi (tetap bisa dipilih manual).
 - **Monitoring BBM**: BBM, Handling Fee & Pelumas (SCM, HSSE, RAM, WS) per GL 6000001152 / 6001016110 / 6001011230, tabel forecast seperti Excel *Forecast Anggaran Sep–Des*, asumsi forecast, grafik liter BBM 2026.
 - **RK & Biaya Lain**: tabel RK 2026 (WP&B, RKAP, realisasi per bulan USD, % serapan, GL & CC) + item Material Used for Warehouse, Biaya Handak, Biaya Physical Check, Preservasi Material, Maintenance Armada Milik, Pembelian Material Ban & Spare Part (GL/CC & PR/RO/SA diisi nanti).
+- **Trace SAP**: tabel *Laporan bulanan vs ditemukan di SAP* (BS114110) di tab RK & Biaya Lain; dokumen SP3 / PO / reservasi GI masuk ke item masing-masing. Satu bulan boleh berisi beberapa dokumen (peta status menampilkan *n dokumen* dengan nilai dijumlah). Tiap dokumen bisa punya Uraian & GL sendiri.
 - **Download Excel**: sheet Anggaran GL, Monitoring PR-RO-SA, Peta Status, RK 2026.
 - Data awal: 12.09 Monitoring Anggaran GL 6001010150 (SAP 09.12.2026), 12.10 Forecast Anggaran BBM Sep–Des (SAP 10.12.2026), Laporan bulanan RK 2026.
 
