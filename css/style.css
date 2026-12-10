@@ -1251,3 +1251,4 @@ tr.user-row:hover .drag-h { color: var(--brand); }
   .pc-table td.pc-sw::before { display: inline !important; margin: 0 !important; }
   .pc-opt .pc-opt-l { flex-basis: 100%; }
 }
+.pc-head .small.muted { overflow-wrap: anywhere; }
