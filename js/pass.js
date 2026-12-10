@@ -53,7 +53,7 @@
     // Ubah satu file: baca terbaru dari GitHub → mutate → commit; ulang bila ada commit lain di saat yang sama
     async function atomic(path, varName, note, mutate, message) {
       if (!ctx.ghToken() && ctx.ensureToken) await ctx.ensureToken();
-      if (!ctx.ghToken()) throw new Error('Akun ini belum diberi akses simpan. Minta Owner Utama mengatur akses (Pengaturan → Pengguna: pilih peran + isi password), lalu coba lagi.');
+      if (!ctx.ghToken()) throw new Error(ctx.noSaveMsg ? ctx.noSaveMsg() : 'Akun ini belum diberi akses simpan. Minta Owner Utama mengatur akses (Pengaturan → Pengguna: pilih peran + isi password), lalu coba lagi.');
       for (var attempt = 0; attempt < 4; attempt++) {
         var ref = await gh('GET', '/git/ref/heads/' + ctx.branch), base = ref.object.sha;
         var cm = await gh('GET', '/git/commits/' + base);
@@ -74,7 +74,7 @@
     // mutate dipanggil berurutan (boleh memakai hasil mutate sebelumnya); ulang bila ada commit lain bersamaan.
     async function atomicMulti(specs, message) {
       if (!ctx.ghToken() && ctx.ensureToken) await ctx.ensureToken();
-      if (!ctx.ghToken()) throw new Error('Akun ini belum diberi akses simpan. Minta Owner Utama mengatur akses (Pengaturan → Pengguna: pilih peran + isi password), lalu coba lagi.');
+      if (!ctx.ghToken()) throw new Error(ctx.noSaveMsg ? ctx.noSaveMsg() : 'Akun ini belum diberi akses simpan. Minta Owner Utama mengatur akses (Pengaturan → Pengguna: pilih peran + isi password), lalu coba lagi.');
       for (var attempt = 0; attempt < 5; attempt++) {
         var ref = await gh('GET', '/git/ref/heads/' + ctx.branch), base = ref.object.sha;
         var cm = await gh('GET', '/git/commits/' + base);

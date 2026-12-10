@@ -140,6 +140,10 @@ vendor/               SheetJS, ExcelJS, PDF.js
 - **Stok per tanggal** (sementara dinonaktifkan — `STOCK_BY_DATE` di js/analisa.js — sampai movement type MB51 lengkap): stok dihitung mundur dari stok ZMB52 terbaru dengan transaksi MB51 plant/SLoc yang sama → stok awal, masuk, keluar, stok akhir untuk periode Dari–s/d, tabel stok harian, dan kolom "Stok setelah" per transaksi (MvT 103/104/107/108/124 = GR ke blocked stock tidak dihitung).
 - Detail disimpan terpisah per versi MB51 (`data/<versi>-det.js`, terenkripsi, dimuat saat dibutuhkan). Upload ZMB51 (Detail list) berikutnya otomatis menggabungkan detail per periode & plant.
 
+## Peran SCM Zona
+
+Akun **SCM Zona** (peran `zona`): melihat semua menu seperti Owner kecuali **Pengaturan** (termasuk Angkutan Berat, Monitoring RK & BBM), bisa membuka & mencoba mengisi form seperti Warehouse, tapi setiap submit / simpan ditolak dengan pesan **Not Authorized** (akun ini tidak memegang kunci akses simpan).
+
 ## Peran Receiving & History hapus
 
 - **Receiving**: seperti Warehouse + **edit & hapus** Register dan Penerimaan Barang. **Warehouse** hanya membuat register & mengajukan (tanpa edit/hapus). Owner/Co-Owner tetap bisa semua.

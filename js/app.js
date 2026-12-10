@@ -51,7 +51,7 @@
   };
 
   // Repo GitHub tempat data website disimpan (bisa diganti di Pengaturan)
-  var APP_VERSION = '20261212c'; // samakan dengan ?v= di index.html setiap rilis
+  var APP_VERSION = '20261212d'; // samakan dengan ?v= di index.html setiap rilis
   var DEFAULT_REPO = 'StackGeefer/Warehouse-SCM';
   var GH_BRANCH = 'main';
   var RECENT_MS = 15 * 60 * 1000;
@@ -1338,12 +1338,17 @@
   // Owner Utama & Co-Owner boleh mengubah data; hanya Owner Utama yang mengatur token & pengguna
   function isOwner() { return !!(S.user && Vault.isEditor(S.user.role)); }
   function isMainOwner() { return !!(S.user && S.user.role === 'owner'); }
-  var ROLE_LABEL = { owner: 'Owner Utama', coowner: 'Co-Owner', viewer: 'Warehouse', receiving: 'Receiving', angkutan: 'Mandor', admin_angkutan: 'Mandor', operator: 'Operator', hsse: 'HSSE', dispatcher: 'Dispatcher', lihat: 'Viewer' };
+  var ROLE_LABEL = { owner: 'Owner Utama', coowner: 'Co-Owner', viewer: 'Warehouse', receiving: 'Receiving', angkutan: 'Mandor', admin_angkutan: 'Mandor', operator: 'Operator', hsse: 'HSSE', dispatcher: 'Dispatcher', lihat: 'Viewer', zona: 'SCM Zona' };
   function roleLabel(r) { return ROLE_LABEL[r] || 'Warehouse'; }
-  function roleBadge(r) { return '<span class="badge ' + ({ owner: 'ok', coowner: 'ro', receiving: 'warn', admin_angkutan: 'bau', angkutan: 'bau', operator: 'warn', hsse: 'ok', dispatcher: 'ro', lihat: 'syn' }[r] || '') + '">' + roleLabel(r) + '</span>'; }
+  function roleBadge(r) { return '<span class="badge ' + ({ owner: 'ok', coowner: 'ro', receiving: 'warn', admin_angkutan: 'bau', angkutan: 'bau', operator: 'warn', hsse: 'ok', dispatcher: 'ro', lihat: 'syn', zona: 'bau' }[r] || '') + '">' + roleLabel(r) + '</span>'; }
   // Akses menu: Warehouse = material & order; Angkutan = angkutan berat; Owner/Co-Owner = semua
   function role() { return S.user ? S.user.role : ''; }
-  function canWarehouse() { return ['owner', 'coowner', 'viewer', 'receiving', 'lihat'].indexOf(role()) >= 0 || !ROLE_LABEL[role()]; }
+  function canWarehouse() { return ['owner', 'coowner', 'viewer', 'receiving', 'lihat', 'zona'].indexOf(role()) >= 0 || !ROLE_LABEL[role()]; }
+  // SCM Zona: melihat semua menu seperti Owner (kecuali Pengaturan) & bisa mencoba mengisi form seperti Warehouse,
+  // tapi tidak bisa submit / menyimpan apa pun ("Not Authorized")
+  function isZona() { return role() === 'zona'; }
+  var NOT_AUTH = 'Not Authorized — akun SCM Zona hanya bisa melihat & mencoba mengisi, tidak bisa submit / menyimpan.';
+  function noSaveMsg() { return isZona() ? NOT_AUTH : 'Akun ini belum diberi akses simpan. Minta Owner Utama mengatur akses (Pengaturan → Pengguna: pilih peran + isi password), lalu coba lagi.'; }
   // Receiving: boleh edit & hapus data Register / Penerimaan Barang (Warehouse hanya mengisi & mengajukan)
   function canReceiving() { return isOwner() || role() === 'receiving'; }
   function canFleet() { return ['owner', 'coowner', 'angkutan', 'admin_angkutan'].indexOf(role()) >= 0; }
@@ -1363,8 +1368,9 @@
   var LIHAT_BLOCK = { pengaturan: 1, terima: 1, kembali: 1, angber: 1, 'call-order': 1 };
   // Monitoring RK & BBM: hanya Owner, Co-Owner, Warehouse & Receiving (lihat & update) — Viewer/Mandor/Operator/HSSE/Dispatcher tidak bisa melihat
   var RK_ROUTES = { rk: 1, bbm: 1 };
-  function canRk() { return ['owner', 'coowner', 'viewer', 'receiving'].indexOf(role()) >= 0; }
+  function canRk() { return ['owner', 'coowner', 'viewer', 'receiving', 'zona'].indexOf(role()) >= 0; }
   function routeAllowed(name) {
+    if (isZona()) return name !== 'pengaturan';
     if (RK_ROUTES[name]) return canRk();
     if (isLihat()) return !LIHAT_BLOCK[name];
     if (name === 'pengaturan') return true;
@@ -1420,7 +1426,7 @@
     if (!Pass) Pass = window.PassModule({
       S: S, esc: esc, toast: toast, loading: loading, Vault: Vault, gh: gh, ghToken: ghToken, branch: GH_BRANCH,
       route: function () { return currentRoute().name; }, isOwner: isOwner, isMainOwner: isMainOwner, readOnly: isLihat, closeDrawer: closeDrawer, refreshNav: refreshPassNav, canSign: canFleet,
-      addManualOut: addManualOut, manualCount: function () { return manualOut().length; }, ensureToken: ensureToken, audit: logDelete
+      addManualOut: addManualOut, manualCount: function () { return manualOut().length; }, ensureToken: ensureToken, noSaveMsg: noSaveMsg, audit: logDelete
     });
     return Pass;
   }
@@ -1482,7 +1488,7 @@
   function pcMod() {
     if (!Pc) Pc = window.PcModule({
       S: S, esc: esc, toast: toast, loading: loading, route: function () { return currentRoute().name; }, routeArg: function () { return currentRoute().arg; },
-      isOwner: isOwner, readOnly: isLihat, canInput: function () { return canWarehouse() && !isLihat(); }, pass: passMod, loadDet: loadDet,
+      isOwner: isOwner, readOnly: isLihat, canInput: function () { return canWarehouse() && !isLihat(); }, pass: passMod, loadDet: loadDet, notAuth: function () { return isZona() ? NOT_AUTH : ''; },
       loadExcelJS: Exporter.loadExcelJS, audit: logDelete, homeName: homeName, tabs: pcTabs,
       hasToken: function () { return !!ghToken(); }, ghCond: ghCond,
       decryptText: function (text) { var m = /"(MWK1\.[^"]+)"/.exec(text || ''); return m ? Vault.decrypt(S.key, m[1]) : Promise.resolve(null); }
@@ -1522,7 +1528,7 @@
     if (!Fleet) Fleet = window.FleetModule({
       S: S, esc: esc, toast: toast, loading: loading, Vault: Vault, gh: gh, ghToken: ghToken, branch: GH_BRANCH,
       route: function () { return currentRoute().name; }, canAdminFleet: canAdminFleet, readOnly: isLihat, closeDrawer: closeDrawer,
-      loadExcelJS: Exporter.loadExcelJS, refreshSide: function () { if (S.user) renderSide(); }, ensureToken: ensureToken, audit: logDelete
+      loadExcelJS: Exporter.loadExcelJS, refreshSide: function () { if (S.user) renderSide(); }, ensureToken: ensureToken, noSaveMsg: noSaveMsg, audit: logDelete
     });
     return Fleet;
   }
@@ -1541,6 +1547,7 @@
   // Pastikan akses simpan (token bersama) aktif. Bila sesi lama belum membawa kunci akses
   // (login sebelum Owner mengaktifkan akses), minta password akun sekali — tanpa perlu Owner.
   async function ensureToken() {
+    if (isZona()) return false; // SCM Zona: Not Authorized
     if (ghToken()) return true;
     if (isLihat()) return false; // Viewer: hanya melihat
     var t = Date.now();
@@ -1874,7 +1881,7 @@
       var me = u.id === S.user.id;
       var warn = Vault.hasAdminKey(u.role) && u.role !== 'owner' && !u.ak ? ' <span class="badge warn" title="Atur ulang dengan password agar bisa publikasi">belum bisa publikasi</span>' : '';
       var ctl = me || u.role === 'owner' ? '' :
-        '<select class="select sm" data-role>' + ['viewer', 'receiving', 'coowner', 'angkutan', 'operator', 'hsse', 'dispatcher', 'lihat'].map(function (r) { return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + roleLabel(r) + '</option>'; }).join('') + '</select>' +
+        '<select class="select sm" data-role>' + ['viewer', 'receiving', 'coowner', 'angkutan', 'operator', 'hsse', 'dispatcher', 'lihat', 'zona'].map(function (r) { return '<option value="' + r + '"' + (u.role === r ? ' selected' : '') + '>' + roleLabel(r) + '</option>'; }).join('') + '</select>' +
         '<input class="input sm" data-rpw type="password" placeholder="Password orang tsb (wajib)" autocomplete="new-password" style="width:200px">' +
         '<button class="btn sm" data-act="set-role" data-id="' + esc(u.id) + '">Simpan</button>' +
         '<button class="btn sm danger" data-act="del-user" data-id="' + esc(u.id) + '">' + ICON.trash + '</button>';
@@ -1899,14 +1906,14 @@
       '<div><div style="font-weight:700;margin-bottom:6px">Tambah pengguna</div><div class="toolbar">' +
       '<input class="input sm" id="nuName" placeholder="Username" autocomplete="off">' +
       '<input class="input sm" id="nuPw" type="password" placeholder="Password" autocomplete="new-password">' +
-      '<select class="select sm" id="nuRole"><option value="viewer">Warehouse (material &amp; Call Order)</option><option value="receiving">Receiving (register, BASTB/LHPB — edit &amp; hapus)</option><option value="coowner">Co-Owner (semua menu, upload &amp; ubah data)</option><option value="angkutan">Mandor (reservasi &amp; riwayat armada, approve Checklist Inspection)</option><option value="operator">Operator (pengemudi — isi Unit Inspection harian)</option><option value="hsse">HSSE (buat Checklist Perjalanan + Unit Inspection)</option><option value="dispatcher">Dispatcher (buat Checklist Perjalanan + Unit Inspection)</option><option value="lihat">Viewer (hanya melihat semua menu &amp; riwayat, tanpa Pengaturan)</option></select>' +
+      '<select class="select sm" id="nuRole"><option value="viewer">Warehouse (material &amp; Call Order)</option><option value="receiving">Receiving (register, BASTB/LHPB — edit &amp; hapus)</option><option value="coowner">Co-Owner (semua menu, upload &amp; ubah data)</option><option value="angkutan">Mandor (reservasi &amp; riwayat armada, approve Checklist Inspection)</option><option value="operator">Operator (pengemudi — isi Unit Inspection harian)</option><option value="hsse">HSSE (buat Checklist Perjalanan + Unit Inspection)</option><option value="dispatcher">Dispatcher (buat Checklist Perjalanan + Unit Inspection)</option><option value="lihat">Viewer (hanya melihat semua menu &amp; riwayat, tanpa Pengaturan)</option><option value="zona">SCM Zona (lihat semua menu kecuali Pengaturan, coba isi form — tidak bisa submit)</option></select>' +
       '<button class="btn sm primary" data-act="add-user">Tambah</button></div></div>' +
       '<div><div style="font-weight:700;margin-bottom:6px">Ganti password saya</div><div class="toolbar">' +
       '<input class="input sm" id="cpPw" type="password" placeholder="Password baru" autocomplete="new-password">' +
       '<input class="input sm" id="cpPw2" type="password" placeholder="Ulangi password baru" autocomplete="new-password">' +
       '<button class="btn sm primary" data-act="change-pw">Simpan</button></div></div></div>' +
       '<div class="small muted" style="margin-top:10px">' + USER_TOOLS_NOTE + '</div>' +
-      '<div class="small muted" style="margin-top:10px"><b>Owner Utama</b>: atur token GitHub &amp; pengguna. <b>Co-Owner</b>: upload data SAP, pilih versi data, kelola order/dokumen/foto/sinonim — publikasi memakai token Owner Utama. <b>Warehouse</b>: material, kontrak, Call Order, ajukan Pass Keluar, Register, Penerimaan Material &amp; Pengembalian Material/Penitipan DC (tanpa edit/hapus), Reservasi Armada. <b>Receiving</b>: seperti Warehouse + edit &amp; hapus Register, Penerimaan Material &amp; Pengembalian Material/Penitipan DC. <b>Mandor</b>: hanya Angkutan Berat — Reservasi &amp; Riwayat Armada (isi, edit &amp; master armada) + approve Checklist Inspection. <b>Operator</b> (pengemudi): hanya Angkutan Berat — mengisi Unit Inspection harian &amp; melihat Riwayat Armada. <b>Dispatcher</b> &amp; <b>HSSE</b>: membuat Checklist Perjalanan (tanda tangan pembuat) + Unit Inspection; approval Mandor / Owner / Co-Owner. Untuk Co-Owner/Mandor/Operator/HSSE/Dispatcher, isi password orang tersebut (lama atau baru) agar akses publikasinya terkunci untuk dia.</div></div>' +
+      '<div class="small muted" style="margin-top:10px"><b>Owner Utama</b>: atur token GitHub &amp; pengguna. <b>Co-Owner</b>: upload data SAP, pilih versi data, kelola order/dokumen/foto/sinonim — publikasi memakai token Owner Utama. <b>Warehouse</b>: material, kontrak, Call Order, ajukan Pass Keluar, Register, Penerimaan Material &amp; Pengembalian Material/Penitipan DC (tanpa edit/hapus), Reservasi Armada. <b>Receiving</b>: seperti Warehouse + edit &amp; hapus Register, Penerimaan Material &amp; Pengembalian Material/Penitipan DC. <b>Mandor</b>: hanya Angkutan Berat — Reservasi &amp; Riwayat Armada (isi, edit &amp; master armada) + approve Checklist Inspection. <b>Operator</b> (pengemudi): hanya Angkutan Berat — mengisi Unit Inspection harian &amp; melihat Riwayat Armada. <b>Dispatcher</b> &amp; <b>HSSE</b>: membuat Checklist Perjalanan (tanda tangan pembuat) + Unit Inspection; approval Mandor / Owner / Co-Owner. <b>SCM Zona</b>: melihat semua menu seperti Owner (kecuali Pengaturan) &amp; bisa mencoba mengisi form seperti Warehouse, tapi setiap submit / simpan ditolak (<i>Not Authorized</i>). Untuk Co-Owner/Mandor/Operator/HSSE/Dispatcher, isi password orang tersebut (lama atau baru) agar akses publikasinya terkunci untuk dia.</div></div>' +
       '<div class="card card-pad" style="margin-top:16px"><h4 class="section-title">Koneksi GitHub</h4><p class="muted small" style="margin-top:0">Agar upload &amp; perubahan langsung tampil untuk semua pengguna.</p>' +
       (S.tokenBad ? '<div class="pending-banner card card-pad" style="display:block;margin:0 0 10px"><b style="color:var(--bad)">Token GitHub sudah tidak berlaku (kedaluwarsa/dicabut).</b><div class="small">Semua akun (Mandor, Operator, Warehouse, Receiving, Co-Owner) belum bisa menyimpan. Buat token baru dengan langkah di bawah, tempel, lalu klik <b>Simpan &amp; Tes</b>. Token baru otomatis dibagikan ke semua akun, jadi tidak perlu atur ulang password siapa pun. Saat membuat token, pilih <b>Expiration</b> yang panjang (mis. 1 tahun) agar tidak cepat habis.</div></div>' : '') +
       '<div class="toolbar" style="margin-bottom:10px"><span>Status:</span>' + (tok ? '<span class="badge ok">Terhubung ke ' + esc(ghRepo()) + '</span>' : '<span class="badge warn">Belum terhubung</span>') + '</div>' +

@@ -108,5 +108,13 @@ window.MW_USERS = [
   "wk": "YqIqug/gcWqJaMDxbVvF/bR2+/yrFIyeEmzrOQzP6HRpE0+6IagduvL4X6TuRS6f",
   "aiv": "x/QOVfMyIch+Cllf",
   "ak": "+FGFhGFxDnfAnHQi2ckfgXFxB8x6hdjPtEG3jF/CoXMr+YyxDNwzpV4rnToxwpUN"
+ },
+ {
+  "id": "d93397d083ae8b63a9bf04e3b58671d3f577f099b82d0b25b0cc1bbfc8d1874a",
+  "name": "SCM Zona",
+  "role": "zona",
+  "salt": "xIqKpueb9huhlxZWb6OwfA==",
+  "iv": "6oDx8NV8ik0VHgOQ",
+  "wk": "kmIfXbRZIU+dbkW80qdGr422gbe/QSMm2BMcPZHeOpqYrHuFB/bS5Ongvrd54Ibo"
  }
 ];
