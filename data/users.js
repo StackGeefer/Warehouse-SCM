@@ -111,7 +111,7 @@ window.MW_USERS = [
  },
  {
   "id": "d93397d083ae8b63a9bf04e3b58671d3f577f099b82d0b25b0cc1bbfc8d1874a",
-  "name": "SCM Zona",
+  "name": "SCM_Zona1",
   "role": "zona",
   "salt": "xIqKpueb9huhlxZWb6OwfA==",
   "iv": "6oDx8NV8ik0VHgOQ",
