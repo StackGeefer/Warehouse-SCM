@@ -867,6 +867,7 @@
         if (q == null || q < 0) { err.textContent = 'Isi ' + qLbl() + ' (angka, 0 bila barang tidak ada / hilang).'; qi.focus(); return; }
         if (q !== 0 && !EN.k) { err.textContent = 'Pilih kondisi A–E.'; return; }
         if (!editable()) { err.textContent = 'Physical Check sudah dikunci.'; return; }
+        if (ctx.notAuth && ctx.notAuth()) { err.textContent = ctx.notAuth(); toast(ctx.notAuth(), true); return; }
         var m = x.m, p = P.queue[m] || (P.queue[m] = {}), ket = ki.value.trim().slice(0, 200);
         p.q = q;
         if (q !== 0) p.k = EN.k;
@@ -998,6 +999,7 @@
       } catch (e) { /* abaikan */ }
     }
     function enqueue(m, f, v, delay) {
+      if (ctx.notAuth && ctx.notAuth()) { toast(ctx.notAuth(), true); var x0 = findItem(m); if (x0) refreshRow(x0); return; }
       (P.queue[m] || (P.queue[m] = {}))[f] = v;
       persistPending();
       var x = findItem(m);

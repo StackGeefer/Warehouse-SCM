@@ -36,7 +36,7 @@
     function idr(n) { return n == null || n === '' ? '' : new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(n); }
     function me() { return S.user ? S.user.name : ''; }
     // Warehouse & Receiving bisa membuat register; edit & hapus hanya Receiving / Owner / Co-Owner
-    function canCreate() { return !!(S.user && (ctx.isOwner() || S.user.role === 'viewer' || S.user.role === 'receiving')); }
+    function canCreate() { return !!(S.user && (ctx.isOwner() || S.user.role === 'viewer' || S.user.role === 'receiving' || S.user.role === 'zona')); }
     function canEdit() { return !!(ctx.canReceiving && ctx.canReceiving()); }
     function canDelete() { return canEdit(); }
     function yy(y) { return String(y).slice(2); }
