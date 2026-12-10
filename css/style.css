@@ -1147,7 +1147,7 @@ tr.user-row:hover .drag-h { color: var(--brand); }
 @media (max-width: 560px) {
   .pc-find { flex-wrap: wrap; flex-basis: 100%; }
   .pc-find #pcQ { flex-basis: 100%; }
-  .pc-scan-btn { flex: 1 1 0; height: 44px; justify-content: center; }
+  .pc-scan-btn { flex: 1 1 0; min-width: 0; padding: 0 10px; height: 44px; justify-content: center; }
   .pc-filt { flex: 1 1 0; min-width: 0; height: 44px; }
 }
 .pc-table tr.pc-flash td { animation: pcFlash 1.8s ease-out; }
@@ -1233,3 +1233,21 @@ tr.user-row:hover .drag-h { color: var(--brand); }
 [data-theme="dark"] .ana-bar.s0, [data-theme="dark"] .ana-legend i.s0 { background: #5b6b80; }
 [data-theme="dark"] .ana-tip { background: #e2e8f0; color: #0f172a; }
 @media (max-width: 560px) { .ana-sec .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .ana-sec .kpi { padding: 10px 12px; } .ana-sec .kpi .v { font-size: 19px; } }
+
+/* Physical Check: pilihan sumber data / deskripsi, KIMAP lama & baru, Qty SAP kecil (check berbasis Excel) */
+.pc-opt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 13.5px; }
+.pc-opt label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.pc-opt .pc-opt-l { font-weight: 800; font-size: 12.5px; color: var(--ink-2); min-width: 92px; }
+.pc-opt .select.sm { height: 32px; padding: 0 8px; font-size: 13px; }
+.pc-codes { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.pc-codes b { font-weight: 700; }
+.pc-codes .pc-kl { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; }
+.pc-codes .pc-ksep { color: var(--muted); }
+.pc-table th.pc-sw-h { font-size: 10.5px; color: var(--muted); }
+.pc-table td.pc-sw { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.pc-entry .pc-info small { color: var(--muted); font-size: 11.5px; }
+@media (max-width: 760px) {
+  .pc-table td.pc-sw { grid-column: 1 / -1; display: flex; gap: 6px; align-items: baseline; }
+  .pc-table td.pc-sw::before { display: inline !important; margin: 0 !important; }
+  .pc-opt .pc-opt-l { flex-basis: 100%; }
+}
