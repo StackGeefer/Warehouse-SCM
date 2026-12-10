@@ -157,8 +157,8 @@
       return { found: found, unknown: unknown };
     }
     function useBase() { return P.src === 'file' && !!P.base; }
-    function snapItem(m) {
-      var o = S.idx && S.idx.mats.get(m), b = useBase() && P.base.map[m];
+    function snapItem(m, noBase) {
+      var o = S.idx && S.idx.mats.get(m), b = !noBase && useBase() && P.base.map[m];
       var home = {}; ((S.idx && S.idx.homePlants) || []).forEach(function (p) { home[p] = 1; });
       var hr = o ? o.rows.filter(function (r) { return home[r.plant]; }) : [];
       var vt = b && b.vt ? b.vt : (hr.map(function (r) { return r.batch; }).filter(Boolean)[0] || '');
@@ -409,6 +409,7 @@
         '<select class="select pc-filt" id="pcFilt" aria-label="Tampilkan">' + tabs.map(function (t) { return '<option' + (P.filt === t ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select>' +
         '<select class="select pc-filt" id="pcDsel" aria-label="Deskripsi"><option value="lama"' + (dmode() === 'lama' ? ' selected' : '') + '>Desc lama</option><option value="baru"' + (dmode() === 'baru' ? ' selected' : '') + '>Desc baru</option></select></div>' +
         (sap ? '<button class="btn sm" data-pc="excel">Download Excel</button>' : '') +
+        (ed && !mg ? '<button class="btn sm" data-pc="add">+ Tambah KIMAP</button>' : '') +
         (mg ? (open ? '<button class="btn sm" data-pc="add">+ Tambah KIMAP</button><button class="btn sm success" data-pc="close">Tandai Selesai</button>' : '<button class="btn sm" data-pc="reopen">Buka lagi</button>') +
           '<button class="btn sm danger" data-pc="delete">Hapus</button>' : '') + '</div>' +
         '<div class="pc-save" id="pcSave">' + saveText() + '</div>' +
@@ -434,7 +435,9 @@
     function infoHtml(x) {
       var chips = [];
       if (x.u) chips.push('<span>UoM <b>' + esc(x.u) + '</b></span>');
+      if (x.add) chips.push('<span class="pc-add">Tambahan' + (P.cur.qdoc ? ' · tidak ada di Doc' : '') + (x.addBy ? ' · ' + esc(x.addBy) : '') + '</span>');
       if (x.price != null) chips.push('<span>Harga <b>' + money(x.price) + '</b></span>');
+      else if (x.pIdr != null) chips.push('<span>Harga SAP <b>' + rp(x.pIdr) + '</b></span>');
       if (x.aging) chips.push('<span>Aging <b>' + esc(x.aging) + '</b></span>');
       if (x.vt) chips.push('<span>Val. <b>' + esc(x.vt) + '</b></span>');
       if (x.bin || x.sloc) chips.push('<span>Bin <b>' + esc(x.bin || x.sloc) + '</b></span>');
@@ -730,7 +733,7 @@
       if (hit.x) { afterScan(hit, true); return; }
       var o = S.idx && S.idx.mats ? S.idx.mats.get(hit.code) : null, open = isOpen(P.cur.meta);
       scanMsg('<b>' + esc(hit.code) + '</b>' + (o && o.d ? ' — ' + esc(o.d) : '') + '<br>belum ada di daftar Physical Check ini.' +
-        '<div class="pc-scan-act">' + (canManage() && open ? '<button class="btn sm success" data-sc="add" data-code="' + esc(hit.code) + '">+ Tambahkan &amp; isi</button>' : '<span class="small muted">Minta Owner / Co-Owner menambahkan KIMAP ini.</span>') +
+        '<div class="pc-scan-act">' + (editable() ? '<button class="btn sm success" data-sc="add" data-code="' + esc(hit.code) + '">+ Tambahkan &amp; isi</button>' : '<span class="small muted">Physical Check sudah selesai / akun ini hanya melihat.</span>') +
         '<button class="btn sm primary" data-sc="again">Scan lagi</button></div>', 'warn');
     }
     function closeScanner() {
@@ -770,6 +773,7 @@
       var chips = [];
       if (x.u) chips.push('UoM <b>' + esc(x.u) + '</b>');
       if (x.bin || x.sloc) chips.push('Bin <b>' + esc(val(x, 'nb') || x.bin || x.sloc) + '</b>');
+      if (x.add) chips.push('<span style="color:var(--warn)">Tambahan' + (P.cur.qdoc ? ' · tidak ada di Doc' : '') + '</span>');
       if (sap && P.cur.qdoc) chips.push('<small>Qty SAP ' + nf(x.sw) + '</small>');
       if (sap && x.sap != null) chips.push(sLbl() + ' <b>' + nf(x.sap) + '</b>');
       var ov = document.createElement('div');
@@ -1096,14 +1100,24 @@
         P.idx = cur; return cur;
       } }], msg);
     }
+    // KIMAP tambahan (tidak ada di daftar): info dari data SAP website. Check berbasis Excel: Qty Doc = 0 (tidak ada di Doc),
+    // Qty SAP website jadi pembanding; harga SAP (Rupiah) disimpan terpisah bila check memakai US$.
+    function addItem(m) {
+      var x = snapItem(m, true);
+      x.add = 1; x.addBy = me(); x.addAt = new Date().toISOString();
+      if (P.cur.qdoc) { x.sw = x.sap == null ? 0 : x.sap; x.sap = 0; }
+      if (P.cur.cur === 'USD' && x.price != null) { x.pIdr = x.price; x.price = null; }
+      return x;
+    }
     async function addCodes(pre) {
+      if (!editable()) return;
       var text = typeof pre === 'string' ? pre : prompt('Paste KIMAP tambahan (boleh banyak sekaligus):');
       if (!text) return;
       var r = detect(text), have = {};
       P.cur.items.forEach(function (x) { have[x.m] = 1; });
       var codes = r.found.concat(r.unknown).filter(function (m) { return !have[m]; });
       if (!codes.length) { toast('Tidak ada KIMAP baru (semua sudah ada di daftar)', true); return; }
-      var id = P.cur.id, add = codes.map(snapItem), n = 0;
+      var id = P.cur.id, add = codes.map(addItem), n = 0;
       loading('Menambah ' + codes.length + ' KIMAP…');
       try {
         await pass().atomicMulti([
