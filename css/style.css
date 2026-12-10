@@ -1416,3 +1416,4 @@ tr.user-row:hover .drag-h { color: var(--brand); }
 .rk-trace .rk-ket { min-width: 260px; white-space: normal; }
 .rk-trace a { color: inherit; } .rk-trace a:hover { color: var(--brand); }
 .rk-tnotes { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 4px; color: var(--ink-2); }
+.rk-src { font-size: 10.5px; padding: 1px 6px; vertical-align: middle; cursor: help; }
