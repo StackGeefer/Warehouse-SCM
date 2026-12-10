@@ -350,7 +350,7 @@
       var gls = []; bbm.forEach(function (l) { if (gls.indexOf(l.gl) < 0) gls.push(l.gl); });
       var ms = months(bbm);
       // ringkasan seperti sheet "Ringkasan" Excel forecast
-      var sum = '<div class="card rk-peta"><div class="rk-sec-h"><h3>Forecast &amp; Status Anggaran BBM (Rp)</h3>' + legend() + '</div><div class="table-wrap"><table class="grid rk-bbmt"><thead><tr><th>Uraian</th><th>CC</th>' +
+      var sum = '<div class="card rk-peta"><div class="rk-sec-h"><h3>Rekap &amp; Forecast Anggaran BBM Jan–Des 2026 (Rp)</h3>' + legend() + '</div><div class="table-wrap"><table class="grid rk-bbmt"><thead><tr><th>Uraian</th><th>CC</th>' +
         ms.map(function (m) { return '<th class="num">' + esc(blnLbl(m)) + '</th>'; }).join('') + '<th class="num">Total</th><th class="num">Sudah PR / RO / SA</th><th class="num">Belum PR</th></tr></thead><tbody>';
       var grand = { m: {}, t: 0, done: 0, ren: 0, bel: 0 };
       gls.forEach(function (gl, gi) {
@@ -369,7 +369,7 @@
         ms.forEach(function (m) { grand.m[m] = (grand.m[m] || 0) + (sub.m[m] || 0); }); grand.t += sub.t; grand.done += sub.done; grand.ren += sub.ren; grand.bel += sub.bel;
       });
       sum += '<tr class="total grand"><td>TOTAL</td><td></td>' + ms.map(function (m) { return '<td class="num">' + nf(grand.m[m]) + '</td>'; }).join('') + '<td class="num">' + nf(grand.t) + '</td><td class="num">' + nf(grand.done) + '</td><td class="num">' + nf(grand.bel) + '</td></tr></tbody></table></div>' +
-        '<div class="small muted rk-note">Desember = forecast (rata-rata qty Okt–Nov × harga asumsi); pelumas Desember = rata-rata Jan–Nov. Klik sel untuk update status &amp; No. PR / RO / SA.</div></div>';
+        '<div class="small muted rk-note">Jan–Agu = realisasi (sudah GR/SA &amp; invoice di SAP); Sep–Nov = realisasi monitoring; Desember = forecast (rata-rata qty Okt–Nov × harga asumsi); pelumas Desember = rata-rata Jan–Nov. Klik sel untuk update status &amp; No. PR / RO / SA.</div></div>';
       var asum = '<div class="card card-pad rk-asum"><div class="rk-sec-h"><h3>Asumsi forecast</h3>' + (ed ? '<button class="btn sm ghost" data-rk="asumsi">Ubah</button>' : '') + '</div><div class="rk-asum-g">' +
         [['Kurs dipakai', a.kurs ? 'Rp ' + nf(a.kurs) + ' / USD' : '—'], ['Kurs lama (budget)', a.kursLama ? 'Rp ' + nf(a.kursLama) : '—'], ['Biosolar Des', a.bio ? 'Rp ' + nf(a.bio, 2) + ' / L' : '—'], ['Pertalite Des', a.pert ? 'Rp ' + nf(a.pert, 2) + ' / L' : '—'], ['Handling Fee Des', a.hf ? 'Rp ' + nf(a.hf) + ' / L' : '—']]
           .map(function (x) { return '<div><span>' + x[0] + '</span><b>' + x[1] + '</b></div>'; }).join('') + '</div></div>';
