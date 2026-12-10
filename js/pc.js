@@ -4,7 +4,7 @@
  *   → KIMAP otomatis terdeteksi, info material diambil dari File Base (Qty, Harga, Aging, Valuation Type, Kondisi, Bin) atau data SAP.
  * - Owner, Co-Owner, Warehouse, Receiving: isi 4 kolom — Qty Aktual, Kondisi (A–E), Storage Bin baru (opsional), Keterangan.
  *   Tersimpan otomatis & LIVE: semua perangkat (walau akun yang sama) melihat isian terbaru dalam hitungan detik.
- * - Qty SAP & selisih hanya terlihat Owner / Co-Owner / Viewer (penghitung tidak melihat qty sistem = blind count).
+ * - Qty SAP / Qty Doc & selisih terlihat semua yang mengisi / melihat (Owner, Co-Owner, Warehouse, Receiving, Viewer).
  * - Viewer: hanya melihat riwayat & hasil. Owner / Co-Owner: hapus, tandai selesai, export Excel.
  * Penyimpanan (terenkripsi): data/pc.js = daftar check + "terakhir dicek" per material; data/pc/<id>.js = isi satu check.
  */
@@ -41,7 +41,7 @@
     function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
     function canManage() { return ctx.isOwner(); }                 // Owner / Co-Owner: create, hapus, selesai
     function canInput() { return ctx.canInput(); }                 // Owner, Co-Owner, Warehouse, Receiving
-    function seesSap() { return ctx.isOwner() || ctx.readOnly(); } // penghitung tidak melihat qty SAP
+    function seesSap() { return ctx.isOwner() || ctx.readOnly() || canInput(); } // versi lengkap juga untuk penghitung (Warehouse / Receiving)
     function isOpen(c) { return c && c.status !== 'Selesai'; }
     function editable() { return P.cur && isOpen(P.cur.meta) && canInput(); }
     function pass() { return ctx.pass(); }
@@ -859,7 +859,7 @@
         '<td class="small muted pc-by" data-by="' + esc(x.m) + '">' + byHtml(x) + '</td></tr>';
     }
     function rowsHtml() {
-      var rows = shownItems(), cols = seesSap() ? 10 : 8;
+      var rows = shownItems(), cols = seesSap() ? (P.cur.qdoc ? 11 : 10) : 8;
       if (!rows.length) return '<tr><td colspan="' + cols + '" class="muted center" style="padding:20px">Tidak ada KIMAP.</td></tr>';
       return rows.map(rowHtml).join('');
     }
