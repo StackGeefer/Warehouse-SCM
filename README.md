@@ -196,6 +196,17 @@ Menu **Pengembalian Material & Penitipan DC** (form) dan **Riwayat Pengembalian 
 - **Cari Material**: badge **PC dd/mm/yy** dan kartu **Physical Check terakhir** (qty & kondisi) di detail material.
 - Data terenkripsi: `data/pc.js` (daftar + terakhir dicek per material) dan `data/pc/<id>.js` (isi check).
 
+## Monitoring RK Warehouse & Monitoring BBM
+
+Menu **Monitoring RK & Kontrak** dan **Monitoring BBM** (di bawah Physical Check & Checklist Inspection). Hanya **Owner, Co-Owner, Warehouse & Receiving** yang bisa melihat & update; Viewer, Mandor, Operator, HSSE & Dispatcher tidak melihat menu ini. Data di `data/rk.js` (terenkripsi).
+
+- **Ringkasan**: anggaran per GL (Available SAP USD − kebutuhan *Belum PR + Rencana* = Sisa / (Kurang), plus PR/RO lama yang bisa dilepas), peta status per bulan (warna: Belum PR, Rencana, Sudah PR, Sudah RO, Sudah SA, Tidak ada), daftar tindak lanjut otomatis (buat PR, buat RO dari PR, menunggu SA), riwayat perubahan.
+- **Kontrak Sewa**: HTE (Picker Trailer & Low Bed, OA 4650017188), Vacuum Truck (OA 4650017173), Crane 55 T & Truck Tronton (OA 4710001646) — GL 6001010150 Heavy Equipment Rental, CC BS114110. Per bulan: Status, No. PR / RO / SA / Invoice + nilainya, keterangan. Status otomatis mengikuti nomor yang diisi (tetap bisa dipilih manual).
+- **Monitoring BBM**: BBM, Handling Fee & Pelumas (SCM, HSSE, RAM, WS) per GL 6000001152 / 6001016110 / 6001011230, tabel forecast seperti Excel *Forecast Anggaran Sep–Des*, asumsi forecast, grafik liter BBM 2026.
+- **RK & Biaya Lain**: tabel RK 2026 (WP&B, RKAP, realisasi per bulan USD, % serapan, GL & CC) + item Material Used for Warehouse, Biaya Handak, Biaya Physical Check, Preservasi Material, Maintenance Armada Milik, Pembelian Material Ban & Spare Part (GL/CC & PR/RO/SA diisi nanti).
+- **Download Excel**: sheet Anggaran GL, Monitoring PR-RO-SA, Peta Status, RK 2026.
+- Data awal: 12.09 Monitoring Anggaran GL 6001010150 (SAP 09.12.2026), 12.10 Forecast Anggaran BBM Sep–Des (SAP 10.12.2026), Laporan bulanan RK 2026.
+
 ## Angkutan Berat (Heavy Transport)
 
 Menu **Reservasi Armada** dan **Riwayat Armada** — khusus angkutan berat (Crane, Picker/TMC, Tronton, Trailer, Vacuum Truck), di luar KRP. Tanpa approval: reservasi langsung berstatus **Terjadwal**.

@@ -51,7 +51,7 @@
   };
 
   // Repo GitHub tempat data website disimpan (bisa diganti di Pengaturan)
-  var APP_VERSION = '20261211f'; // samakan dengan ?v= di index.html setiap rilis
+  var APP_VERSION = '20261212a'; // samakan dengan ?v= di index.html setiap rilis
   var DEFAULT_REPO = 'StackGeefer/Warehouse-SCM';
   var GH_BRANCH = 'main';
   var RECENT_MS = 15 * 60 * 1000;
@@ -323,6 +323,8 @@
     'terima-riwayat': ['Riwayat Penerimaan Material', 'Approval Owner / Co-Owner, tanda tangan otomatis, export PDF atau Excel'],
     kembali: ['Pengembalian Material & Penitipan DC', 'BA Pengembalian Material (TKO B7-044) & BA Penitipan Material Direct Charge (Memo VP SCM 2230)'],
     pc: ['Physical Check & Checklist Inspection', 'Cek fisik stok gudang (Physical Check) & Ceklist Kondisi Warehouse (Checklist Gudang)'],
+    rk: ['Monitoring RK Warehouse', 'Kontrak sewa (HTE, Vacuum Truck, Crane & Tronton), BBM & RK lainnya — GL, Cost Center, No. PR / RO / SA & sisa anggaran'],
+    bbm: ['Monitoring BBM', 'Forecast & status anggaran BBM, Handling Fee & Pelumas — GL, Cost Center, No. PR / RO / SA per bulan'],
     pcg: ['Physical Check & Checklist Inspection', 'Ceklist Kondisi Warehouse — Pagar, Bangunan, Tools & Alat Angkat · tanda tangan Petugas & Pengawas'],
     'kembali-riwayat': ['Riwayat Pengembalian Material & Penitipan DC', 'Approval Gerald / Seto, tanda tangan otomatis, masa penitipan Direct Charge & export PDF'],
     angber: ['Reservasi Armada', 'Angkutan Berat — Crane, Picker, Tronton, Trailer, Vacuum Truck & Forklift'],
@@ -362,6 +364,8 @@
     else if (r.name === 'kembali-riwayat') retMod().renderHistory();
     else if (r.name === 'pc') pcMod().render();
     else if (r.name === 'pcg') gudangMod().render();
+    else if (r.name === 'rk') rkMod().render(r.arg === 'kontrak' || r.arg === 'lain' ? r.arg : 'rk');
+    else if (r.name === 'bbm') rkMod().render('bbm');
     else if (r.name === 'angber') fleet().renderForm();
     else if (r.name === 'angber-riwayat') fleet().renderHistory();
     else if (r.name === 'angber-cek') cekMod().render();
@@ -1357,7 +1361,11 @@
   // Pengembalian, Reservasi Armada, upload SAP, dan tidak bisa membuka Pengaturan (akun tanpa kunci simpan)
   function isLihat() { return role() === 'lihat'; }
   var LIHAT_BLOCK = { pengaturan: 1, terima: 1, kembali: 1, angber: 1, 'call-order': 1 };
+  // Monitoring RK & BBM: hanya Owner, Co-Owner, Warehouse & Receiving (lihat & update) — Viewer/Mandor/Operator/HSSE/Dispatcher tidak bisa melihat
+  var RK_ROUTES = { rk: 1, bbm: 1 };
+  function canRk() { return ['owner', 'coowner', 'viewer', 'receiving'].indexOf(role()) >= 0; }
   function routeAllowed(name) {
+    if (RK_ROUTES[name]) return canRk();
     if (isLihat()) return !LIHAT_BLOCK[name];
     if (name === 'pengaturan') return true;
     if (name === 'angber') return canFleet() || role() === 'viewer' || role() === 'receiving';
@@ -1454,6 +1462,14 @@
     return '<div class="pc-tabs">' + [['pc', 'Physical Check'], ['pcg', 'Checklist Gudang']].map(function (t) {
       return '<a class="chip-toggle' + (active === t[0] ? ' on' : '') + '" href="#/' + t[0] + '">' + t[1] + '</a>';
     }).join('') + '</div>';
+  }
+  var Rk = null;
+  function rkMod() {
+    if (!Rk) Rk = window.RkModule({
+      S: S, esc: esc, toast: toast, loading: loading, isOwner: isOwner, canEdit: canRk, pass: passMod, audit: logDelete,
+      loadExcelJS: Exporter.loadExcelJS
+    });
+    return Rk;
   }
   var Gudang = null;
   function gudangMod() {
