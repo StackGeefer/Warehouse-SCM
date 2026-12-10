@@ -202,7 +202,7 @@ Menu **Pengembalian Material & Penitipan DC** (form) dan **Riwayat Pengembalian 
 
 ## Monitoring RK Warehouse & Monitoring BBM
 
-Menu **Monitoring RK & Kontrak** dan **Monitoring BBM** (di bawah Physical Check & Checklist Inspection). Hanya **Owner, Co-Owner, Warehouse & Receiving** yang bisa melihat & update; Viewer, Mandor, Operator, HSSE & Dispatcher tidak melihat menu ini. Data di `data/rk.js` (terenkripsi).
+Menu **Monitoring RK & Kontrak** (di bawah Physical Check & Checklist Inspection) — Monitoring BBM ada sebagai tab di dalamnya. Hanya **Owner, Co-Owner, Warehouse & Receiving** yang bisa melihat & update; Viewer, Mandor, Operator, HSSE & Dispatcher tidak melihat menu ini. Data di `data/rk.js` (terenkripsi).
 
 - **Ringkasan**: anggaran per GL (Available SAP USD − kebutuhan *Belum PR + Rencana* = Sisa / (Kurang), plus PR/RO lama yang bisa dilepas), peta status per bulan (warna: Belum PR, Rencana, Sudah PR, Sudah RO, Sudah SA, Tidak ada), daftar tindak lanjut otomatis (buat PR, buat RO dari PR, menunggu SA), riwayat perubahan.
 - **Kontrak Sewa**: HTE (Picker Trailer & Low Bed, OA 4650017188), Vacuum Truck (OA 4650017173), Crane 55 T & Truck Tronton (OA 4710001646) — GL 6001010150 Heavy Equipment Rental, CC BS114110. Per bulan: Status, No. PR / RO / SA / Invoice + nilainya, keterangan. Status otomatis mengikuti nomor yang diisi (tetap bisa dipilih manual).
