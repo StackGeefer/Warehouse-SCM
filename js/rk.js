@@ -2,7 +2,7 @@
  * Monitoring RK Warehouse — kontrak sewa (HTE, Vacuum Truck, Crane & Tronton), Monitoring BBM,
  * dan RK / biaya lain (Material Used for Warehouse, Handak, Physical Check, Preservasi, Maintenance Armada, Ban & Spare Part).
  * Setiap item RK punya GL & Cost Center, lalu per bulan: Status, No. PR / RO / SA beserta nilainya.
- * Anggaran per GL (Available SAP, USD) dibandingkan dengan kebutuhan yang Belum PR / Rencana → Sisa / (Kurang).
+ * Anggaran per GL (Available SAP, USD) dibandingkan dengan kebutuhan yang Belum PR → Sisa / (Kurang).
  * Data: data/rk.js (terenkripsi). Akses: Owner, Co-Owner, Warehouse, Receiving (lihat & update).
  */
 (function (root) {
@@ -10,7 +10,7 @@
   var FILE = 'data/rk.js';
   var BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
   var BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
-  var STATUS = ['Belum PR', 'Rencana', 'Sudah PR', 'Sudah RO', 'Sudah SA', 'Tidak ada'];
+  var STATUS = ['Belum PR', 'Sudah PR', 'Sudah RO', 'Sudah SA', 'Tidak ada'];
   var ST_CLS = { 'Belum PR': 'belum', 'Rencana': 'rencana', 'Sudah PR': 'pr', 'Sudah RO': 'ro', 'Sudah SA': 'sa', 'Tidak ada': 'none' };
   var ST_INFO = {
     'Belum PR': 'Belum ada PR di SAP — butuh anggaran',
@@ -60,6 +60,8 @@
       d = d || {};
       d.gls = d.gls || []; d.lines = d.lines || []; d.rk = d.rk || []; d.log = d.log || [];
       d.asumsi = d.asumsi || {}; d.liter = d.liter || {};
+      // status "Rencana" tidak dipakai lagi → dianggap Belum PR
+      d.lines.forEach(function (l) { (l.per || []).forEach(function (p) { if (p.st === 'Rencana') p.st = 'Belum PR'; }); });
       d.lines.forEach(function (l) { l.per = (l.per || []).sort(function (a, b) { return a.bln.localeCompare(b.bln) || String(a.saTgl || '').localeCompare(String(b.saTgl || '')); }); });
       return d;
     }
@@ -158,7 +160,7 @@
         (canEdit() ? '<button class="btn sm ghost" data-rk="gl" data-gl="' + esc(g.gl) + '" title="Update anggaran">Update</button>' : '') + '</div>' +
         '<div class="rk-gl-rows">' +
         '<div><span>Available SAP</span><b>' + usd(g.avail) + '</b><small>' + (g.asOf ? 'per ' + esc(dmy(g.asOf)) : '') + '</small></div>' +
-        '<div><span>Belum PR + Rencana</span><b>' + rp(s.butuh) + '</b><small>≈ ' + usd(s.butuhUsd) + ' · kurs ' + nf(s.kurs) + '</small></div>' +
+        '<div><span>Belum PR</span><b>' + rp(s.butuh) + '</b><small>≈ ' + usd(s.butuhUsd) + ' · kurs ' + nf(s.kurs) + '</small></div>' +
         '</div>' +
         '<div class="rk-gl-sisa"><span>' + (neg ? 'KURANG anggaran' : 'Sisa anggaran') + '</span><b>' + usd(s.sisa) + '</b><small>≈ ' + rp(s.sisa * s.kurs) + '</small></div>' +
         (s.lepas ? '<div class="small muted rk-gl-lepas">Jika PR / RO lama dilepas (+' + usd(s.lepas) + '): <b class="' + (s.sisaLepas < 0 ? 'neg' : 'pos') + '">' + usd(s.sisaLepas) + '</b>' +
@@ -252,7 +254,7 @@
         });
         Object.keys(prOpen).forEach(function (k) { var ps = prOpen[k]; out.push({ t: 'pr', l: l, txt: 'Buat RO dari PR <b class="mono">' + esc(k) + '</b> — ' + ps.map(function (p) { return blnLbl(p.bln); }).join(', ') + ' (' + rp(ps.reduce(function (a, p) { return a + valOf(p); }, 0)) + ')' }); });
         Object.keys(roOpen).forEach(function (k) { var ps = roOpen[k]; out.push({ t: 'ro', l: l, txt: 'Menunggu SA / GR untuk RO <b class="mono">' + esc(k) + '</b> — ' + ps.map(function (p) { return blnLbl(p.bln); }).join(', ') + ' (' + rp(ps.reduce(function (a, p) { return a + valOf(p); }, 0)) + ')' }); });
-        if (belum.length) out.push({ t: 'belum', l: l, txt: 'Buat PR — ' + belum.map(function (p) { return blnLbl(p.bln) + (p.st === 'Rencana' ? ' (rencana)' : ''); }).join(', ') + ' · butuh <b>' + rp(belum.reduce(function (a, p) { return a + valOf(p); }, 0)) + '</b>' });
+        if (belum.length) out.push({ t: 'belum', l: l, txt: 'Buat PR — ' + belum.map(function (p) { return blnLbl(p.bln) + ''; }).join(', ') + ' · butuh <b>' + rp(belum.reduce(function (a, p) { return a + valOf(p); }, 0)) + '</b>' });
       });
       return out;
     }
@@ -277,10 +279,10 @@
         '<div class="kpis rk-kpis">' +
         '<div class="kpi"><div class="k">Sudah SA / GR</div><div class="v ok">' + jt(totS.sa) + '</div><div class="s">realisasi tercatat di SAP</div></div>' +
         '<div class="kpi"><div class="k">Sudah PR / RO</div><div class="v">' + jt(totS.cm) + '</div><div class="s">memegang anggaran, belum SA</div></div>' +
-        '<div class="kpi"><div class="k">Belum PR + Rencana</div><div class="v warn">' + jt(totS.butuh) + '</div><div class="s">butuh anggaran</div></div>' +
+        '<div class="kpi"><div class="k">Belum PR</div><div class="v warn">' + jt(totS.butuh) + '</div><div class="s">butuh anggaran</div></div>' +
         '<div class="kpi' + (kurang.length ? ' bad' : '') + '"><div class="k">GL kurang anggaran</div><div class="v' + (kurang.length ? ' bad' : ' ok') + '">' + kurang.length + ' / ' + d.gls.length + '</div><div class="s">' + (kurang.length ? kurang.map(function (x) { return x[0].gl; }).join(', ') : 'semua cukup') + '</div></div>' +
         '</div>' +
-        '<div class="rk-sec-h"><h3>Anggaran per GL</h3><span class="small muted">Sisa = Available SAP (USD) − kebutuhan Belum PR + Rencana. Anggaran tidak bisa saling menutup antar GL.</span></div>' +
+        '<div class="rk-sec-h"><h3>Anggaran per GL</h3><span class="small muted">Sisa = Available SAP (USD) − kebutuhan Belum PR. Anggaran tidak bisa saling menutup antar GL.</span></div>' +
         '<div class="rk-gls">' + d.gls.map(glCard).join('') + '</div>' +
         petaHtml(kon.concat(lain), 'Peta Status Kontrak Sewa & RK — per bulan') +
         petaHtml(bbm, 'Peta Status BBM & Pelumas — per bulan') +
@@ -349,11 +351,11 @@
       var ms = months(bbm);
       // ringkasan seperti sheet "Ringkasan" Excel forecast
       var sum = '<div class="card rk-peta"><div class="rk-sec-h"><h3>Forecast &amp; Status Anggaran BBM (Rp)</h3>' + legend() + '</div><div class="table-wrap"><table class="grid rk-bbmt"><thead><tr><th>Uraian</th><th>CC</th>' +
-        ms.map(function (m) { return '<th class="num">' + esc(blnLbl(m)) + '</th>'; }).join('') + '<th class="num">Total</th><th class="num">Sudah PR / RO / SA</th><th class="num">Rencana</th><th class="num">Belum PR</th></tr></thead><tbody>';
+        ms.map(function (m) { return '<th class="num">' + esc(blnLbl(m)) + '</th>'; }).join('') + '<th class="num">Total</th><th class="num">Sudah PR / RO / SA</th><th class="num">Belum PR</th></tr></thead><tbody>';
       var grand = { m: {}, t: 0, done: 0, ren: 0, bel: 0 };
       gls.forEach(function (gl, gi) {
         var g = glOf(gl) || { gl: gl }, sub = { m: {}, t: 0, done: 0, ren: 0, bel: 0 };
-        sum += '<tr class="group"><td colspan="' + (ms.length + 6) + '">' + String.fromCharCode(65 + gi) + '. GL ' + esc(gl) + ' ' + esc(g.nama || '') + ' · ' + esc(g.cc || '') + '</td></tr>';
+        sum += '<tr class="group"><td colspan="' + (ms.length + 5) + '">' + String.fromCharCode(65 + gi) + '. GL ' + esc(gl) + ' ' + esc(g.nama || '') + ' · ' + esc(g.cc || '') + '</td></tr>';
         bbm.filter(function (l) { return l.gl === gl; }).forEach(function (l) {
           var by = byMonth(l), t = 0, done = 0, ren = 0, bel = 0;
           l.per.forEach(function (p) { var v = valOf(p); t += v; if (p.st === 'Rencana') ren += v; else if (p.st === 'Belum PR') bel += v; else if (p.st !== 'Tidak ada') done += v; });
@@ -361,12 +363,12 @@
           sub.t += t; sub.done += done; sub.ren += ren; sub.bel += bel;
           sum += '<tr><td><a href="#rk-' + esc(l.id) + '" data-rk="goto" data-line="' + esc(l.id) + '"><b>' + esc(l.nama) + '</b></a></td><td class="small">' + esc(l.cc || '') + '</td>' +
             ms.map(function (m) { var a = by[m]; if (!a) return '<td></td>'; var one = a.items.length === 1; return '<td class="num rk-mc ' + ST_CLS[a.st] + (ed && one ? ' clickable' : '') + '"' + (ed && one ? ' data-rk="per" data-line="' + esc(l.id) + '" data-per="' + esc(a.p.id) + '"' : '') + ' title="' + esc(a.st + (a.ket ? '\n' + a.ket : '')) + '">' + nf(a.val) + (a.est ? '<div class="small muted">fc</div>' : '') + '</td>'; }).join('') +
-            '<td class="num"><b>' + nf(t) + '</b></td><td class="num">' + nf(done) + '</td><td class="num">' + nf(ren) + '</td><td class="num">' + nf(bel) + '</td></tr>';
+            '<td class="num"><b>' + nf(t) + '</b></td><td class="num">' + nf(done) + '</td><td class="num">' + nf(bel) + '</td></tr>';
         });
-        sum += '<tr class="total"><td>Subtotal ' + String.fromCharCode(65 + gi) + '</td><td></td>' + ms.map(function (m) { return '<td class="num">' + nf(sub.m[m]) + '</td>'; }).join('') + '<td class="num">' + nf(sub.t) + '</td><td class="num">' + nf(sub.done) + '</td><td class="num">' + nf(sub.ren) + '</td><td class="num">' + nf(sub.bel) + '</td></tr>';
+        sum += '<tr class="total"><td>Subtotal ' + String.fromCharCode(65 + gi) + '</td><td></td>' + ms.map(function (m) { return '<td class="num">' + nf(sub.m[m]) + '</td>'; }).join('') + '<td class="num">' + nf(sub.t) + '</td><td class="num">' + nf(sub.done) + '</td><td class="num">' + nf(sub.bel) + '</td></tr>';
         ms.forEach(function (m) { grand.m[m] = (grand.m[m] || 0) + (sub.m[m] || 0); }); grand.t += sub.t; grand.done += sub.done; grand.ren += sub.ren; grand.bel += sub.bel;
       });
-      sum += '<tr class="total grand"><td>TOTAL</td><td></td>' + ms.map(function (m) { return '<td class="num">' + nf(grand.m[m]) + '</td>'; }).join('') + '<td class="num">' + nf(grand.t) + '</td><td class="num">' + nf(grand.done) + '</td><td class="num">' + nf(grand.ren) + '</td><td class="num">' + nf(grand.bel) + '</td></tr></tbody></table></div>' +
+      sum += '<tr class="total grand"><td>TOTAL</td><td></td>' + ms.map(function (m) { return '<td class="num">' + nf(grand.m[m]) + '</td>'; }).join('') + '<td class="num">' + nf(grand.t) + '</td><td class="num">' + nf(grand.done) + '</td><td class="num">' + nf(grand.bel) + '</td></tr></tbody></table></div>' +
         '<div class="small muted rk-note">Desember = forecast (rata-rata qty Okt–Nov × harga asumsi); pelumas Desember = rata-rata Jan–Nov. Klik sel untuk update status &amp; No. PR / RO / SA.</div></div>';
       var asum = '<div class="card card-pad rk-asum"><div class="rk-sec-h"><h3>Asumsi forecast</h3>' + (ed ? '<button class="btn sm ghost" data-rk="asumsi">Ubah</button>' : '') + '</div><div class="rk-asum-g">' +
         [['Kurs dipakai', a.kurs ? 'Rp ' + nf(a.kurs) + ' / USD' : '—'], ['Kurs lama (budget)', a.kursLama ? 'Rp ' + nf(a.kursLama) : '—'], ['Biosolar Des', a.bio ? 'Rp ' + nf(a.bio, 2) + ' / L' : '—'], ['Pertalite Des', a.pert ? 'Rp ' + nf(a.pert, 2) + ' / L' : '—'], ['Handling Fee Des', a.hf ? 'Rp ' + nf(a.hf) + ' / L' : '—']]
@@ -641,7 +643,7 @@
       }
       var STF = { 'Sudah SA': 'FFD9F2E1', 'Sudah RO': 'FFDCE8FB', 'Sudah PR': 'FFFFF2CC', 'Belum PR': 'FFFADBD8', 'Rencana': 'FFEDE3FB', 'Tidak ada': 'FFF1F3F6' };
       var w1 = wb.addWorksheet('Anggaran GL');
-      head(w1, [['GL', 13], ['Nama GL', 24], ['Cost Center', 13], ['Available SAP (USD)', 18], ['Per tanggal', 13], ['Kurs', 10], ['Belum PR + Rencana (Rp)', 22], ['Belum PR + Rencana (USD)', 20], ['Sisa / (Kurang) USD', 18], ['Sisa / (Kurang) Rp', 20], ['Bisa dilepas (USD)', 16], ['Sisa jika dilepas (USD)', 18]]);
+      head(w1, [['GL', 13], ['Nama GL', 24], ['Cost Center', 13], ['Available SAP (USD)', 18], ['Per tanggal', 13], ['Kurs', 10], ['Belum PR (Rp)', 22], ['Belum PR (USD)', 20], ['Sisa / (Kurang) USD', 18], ['Sisa / (Kurang) Rp', 20], ['Bisa dilepas (USD)', 16], ['Sisa jika dilepas (USD)', 18]]);
       d.gls.forEach(function (g) { var s = glSum(g); var r = w1.addRow([g.gl, g.nama, g.cc, g.avail, g.asOf, s.kurs, s.butuh, s.butuhUsd, s.sisa, s.sisa * s.kurs, s.lepas, s.sisaLepas]); [9, 10, 12].forEach(function (c) { if (r.getCell(c).value < 0) r.getCell(c).font = { color: { argb: 'FFC81E1E' }, bold: true }; }); });
       [4, 8, 9, 11, 12].forEach(function (c) { w1.getColumn(c).numFmt = '#,##0.00;[Red]-#,##0.00'; }); [6, 7, 10].forEach(function (c) { w1.getColumn(c).numFmt = '#,##0;[Red]-#,##0'; });
       var w2 = wb.addWorksheet('Monitoring PR-RO-SA');
