@@ -1253,3 +1253,6 @@ tr.user-row:hover .drag-h { color: var(--brand); }
 }
 .pc-head .small.muted { overflow-wrap: anywhere; }
 .pc-info > span.pc-add { color: var(--warn); font-weight: 700; }
+.pc-codes .pc-rk { font-size: 10.5px; font-weight: 800; color: var(--brand); background: var(--brand-soft); border-radius: 5px; padding: 0 5px; }
+.pc-e-rows { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.pc-e-rows .small { flex-basis: 100%; }
