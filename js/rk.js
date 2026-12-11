@@ -335,7 +335,7 @@
         tot.wpb += r.wpb || 0; tot.rkap += r.rkap || 0; tot.real += real; (r.real || []).forEach(function (x, j) { tot.m[j] += +x || 0; });
         var g = r.grp !== grp ? '<tr class="group"><td colspan="20">' + esc(r.grp || '—') + '</td></tr>' : ''; grp = r.grp;
         return g + '<tr' + (ed ? ' class="clickable" data-rk="rkrow" data-i="' + i + '"' : '') + '><td class="c">' + esc(r.no) + '</td><td><b>' + esc(r.nama) + '</b>' +
-          (r.src ? ' <span class="badge ok rk-src" title="' + esc(r.srcKet || '') + '">' + esc(r.src) + '</span>' + (r.realLap ? '<div class="small muted">Laporan bulanan: ' + nf(r.realLap.reduce(function (a, x) { return a + (+x || 0); }, 0), 0) + '</div>' : '') : '') + '</td>' +
+          (r.src ? ' <span class="badge ' + (r.srcCls || 'ok') + ' rk-src" title="' + esc(r.srcKet || '') + '">' + esc(r.src) + '</span>' + (r.realLap ? '<div class="small muted">Laporan bulanan: ' + nf(r.realLap.reduce(function (a, x) { return a + (+x || 0); }, 0), 0) + '</div>' : '') : '') + '</td>' +
           '<td class="small nowrap">' + esc(r.gl || '—') + '<div class="muted">' + esc(r.cc || '') + '</div></td>' +
           '<td class="num">' + nf(r.wpb, 0) + '</td><td class="num"><b>' + nf(r.rkap, 0) + '</b></td>' +
           (r.real || []).map(function (x) { return '<td class="num small' + (+x ? '' : ' muted') + '">' + (+x ? nf(x, 0) : '–') + '</td>'; }).join('') +
