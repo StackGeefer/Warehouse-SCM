@@ -102,6 +102,7 @@
       var o = { butuh: 0, rencana: 0, belum: 0, sa: 0, commit: 0, lines: [] };
       R.data.lines.forEach(function (l) {
         if (l.gl !== g.gl && !l.per.some(function (p) { return p.gl === g.gl; })) return;
+        if (l.cc && g.cc && l.cc !== g.cc) return; // beban ke network / funds center lain tidak memakai anggaran CC ini
         o.lines.push(l);
         l.per.forEach(function (p) {
           if ((p.gl || l.gl) !== g.gl) return;
