@@ -1352,11 +1352,12 @@ tr.user-row:hover .drag-h { color: var(--brand); }
 .rk-rk { padding: 14px 16px; margin-bottom: 16px; }
 .rk-rkt td, .rk-rkt th { white-space: nowrap; }
 .rk-rkt td:nth-child(2) { white-space: normal; min-width: 170px; }
-.rk-pct { min-width: 110px; display: flex; align-items: center; gap: 6px; }
+.rk-pct { min-width: 110px; }
+.rk-pctw { display: flex; align-items: center; gap: 6px; }
 .rk-pbar { flex: 1; height: 8px; background: var(--line-2); border-radius: 99px; overflow: hidden; }
 .rk-pbar i { display: block; height: 100%; background: var(--brand); border-radius: 99px; }
 .rk-pbar i.over { background: var(--bad); }
-.rk-pct span { font-size: 12px; font-weight: 700; min-width: 34px; text-align: right; }
+.rk-pctw span { font-size: 12px; font-weight: 700; min-width: 34px; text-align: right; }
 /* asumsi & liter */
 .rk-asum { margin-bottom: 16px; }
 .rk-asum-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
@@ -1417,3 +1418,19 @@ tr.user-row:hover .drag-h { color: var(--brand); }
 .rk-trace a { color: inherit; } .rk-trace a:hover { color: var(--brand); }
 .rk-tnotes { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 4px; color: var(--ink-2); }
 .rk-src { font-size: 10.5px; padding: 1px 6px; vertical-align: middle; cursor: help; }
+
+/* RK 2026: Realisasi di kanan RKAP, Sisa di ujung kanan, klik baris → versi IDR */
+.rk-rkt td.rk-real { background: color-mix(in srgb, var(--brand) 6%, transparent); }
+.rk-rkt td.rk-sisa { border-left: 2px solid var(--line); }
+.rk-rkt tr.rk-rrow { cursor: pointer; }
+.rk-rkt tr.rk-rrow.open > td { background: color-mix(in srgb, var(--brand) 8%, transparent); }
+.rk-rkt tr.rk-idr > td { background: var(--surface-2); white-space: normal; padding-top: 10px; padding-bottom: 12px; }
+.rk-rkt tr.rk-idr.hidden { display: none; }
+.rk-idr-g { display: grid; grid-template-columns: repeat(4, minmax(150px, 220px)); gap: 8px; margin-bottom: 8px; }
+.rk-idr-g > div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.rk-idr-g span { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.rk-idr-g b { font-size: 15px; }
+.rk-idr-g .neg b { color: var(--bad); } .rk-idr-g .pos b { color: var(--ok); }
+.rk-idr-m { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 6px; font-size: 12px; }
+.rk-idr-m i { font-style: normal; color: var(--muted); margin-right: 4px; }
+@media (max-width: 700px) { .rk-idr-g { grid-template-columns: repeat(2, minmax(130px, 1fr)); } }
