@@ -330,22 +330,43 @@
         (T.notes && T.notes.length ? '<ul class="small rk-tnotes">' + T.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>' : '') + '</div>';
     }
     function rkTable() {
-      var d = R.data, k = d.kursRk || 16700, ed = canEdit(), grp = '';
+      var d = R.data, k = d.kursRk || 16700, ed = canEdit(), grp = '', open = R.rkOpen || (R.rkOpen = {});
       var tot = { wpb: 0, rkap: 0, real: 0, m: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+      var NC = 19; // jumlah kolom
+      function sisaCell(v) { return '<td class="num rk-sisa ' + (v < 0 ? 'rk-neg' : 'rk-pos') + '"><b>' + (v < 0 ? '−' : '') + nf(Math.abs(v), 0) + '</b></td>'; }
+      function pctCell(pct) { return '<td class="rk-pct"><div class="rk-pctw"><div class="rk-pbar"><i style="width:' + Math.min(100, pct).toFixed(1) + '%" class="' + (pct > 100 ? 'over' : '') + '"></i></div><span>' + nf(pct, 0) + '%</span></div></td>'; }
+      function idrRow(i, o) {
+        var rpv = function (v) { return (v < 0 ? '−' : '') + 'Rp ' + nf(Math.abs(v) * k, 0); };
+        var mon = o.m.map(function (x, j) { return +x ? '<span><i>' + BLN[j] + '</i>' + rpv(+x) + '</span>' : ''; }).filter(Boolean).join('');
+        return '<tr class="rk-idr' + (open[i] ? '' : ' hidden') + '" data-idr="' + i + '"><td></td><td colspan="' + (NC - 1) + '">' +
+          '<div class="rk-idr-g">' +
+          '<div><span>WP&amp;B</span><b>' + rpv(o.wpb) + '</b></div>' +
+          '<div><span>RKAP</span><b>' + rpv(o.rkap) + '</b></div>' +
+          '<div><span>Realisasi</span><b>' + rpv(o.real) + '</b></div>' +
+          '<div class="' + (o.rkap - o.real < 0 ? 'neg' : 'pos') + '"><span>Sisa (RKAP − Realisasi)</span><b>' + rpv(o.rkap - o.real) + '</b></div>' +
+          '</div>' +
+          (mon ? '<div class="rk-idr-m"><span class="small muted">Realisasi per bulan:</span>' + mon + '</div>' : '') +
+          '<div class="small muted">Versi IDR = USD × kurs laporan Rp ' + nf(k) + ' / USD.' +
+          (ed && i !== 'tot' ? ' <button class="btn sm ghost" data-rk="rkrow" data-i="' + i + '">Ubah angka</button>' : '') + '</div>' +
+          '</td></tr>';
+      }
       var body = d.rk.map(function (r, i) {
         var real = (r.real || []).reduce(function (a, x) { return a + (+x || 0); }, 0), pct = r.rkap ? real / r.rkap * 100 : 0;
         tot.wpb += r.wpb || 0; tot.rkap += r.rkap || 0; tot.real += real; (r.real || []).forEach(function (x, j) { tot.m[j] += +x || 0; });
-        var g = r.grp !== grp ? '<tr class="group"><td colspan="20">' + esc(r.grp || '—') + '</td></tr>' : ''; grp = r.grp;
-        return g + '<tr' + (ed ? ' class="clickable" data-rk="rkrow" data-i="' + i + '"' : '') + '><td class="c">' + esc(r.no) + '</td><td><b>' + esc(r.nama) + '</b>' +
+        var g = r.grp !== grp ? '<tr class="group"><td colspan="' + NC + '">' + esc(r.grp || '—') + '</td></tr>' : ''; grp = r.grp;
+        return g + '<tr class="clickable rk-rrow' + (open[i] ? ' open' : '') + '" data-rk="rkidr" data-i="' + i + '" title="Klik untuk lihat versi IDR"><td class="c">' + esc(r.no) + '</td><td><b>' + esc(r.nama) + '</b>' +
           (r.src ? ' <span class="badge ' + (r.srcCls || 'ok') + ' rk-src" title="' + esc(r.srcKet || '') + '">' + esc(r.src) + '</span>' + (r.realLap ? '<div class="small muted">Laporan bulanan: ' + nf(r.realLap.reduce(function (a, x) { return a + (+x || 0); }, 0), 0) + '</div>' : '') : '') + '</td>' +
           '<td class="small nowrap">' + esc(r.gl || '—') + '<div class="muted">' + esc(r.cc || '') + '</div></td>' +
           '<td class="num">' + nf(r.wpb, 0) + '</td><td class="num"><b>' + nf(r.rkap, 0) + '</b></td>' +
+          '<td class="num rk-real"><b>' + nf(real, 0) + '</b></td>' + pctCell(pct) +
           (r.real || []).map(function (x) { return '<td class="num small' + (+x ? '' : ' muted') + '">' + (+x ? nf(x, 0) : '–') + '</td>'; }).join('') +
-          '<td class="num"><b>' + nf(real, 0) + '</b></td><td class="rk-pct"><div class="rk-pbar"><i style="width:' + Math.min(100, pct).toFixed(1) + '%" class="' + (pct > 100 ? 'over' : '') + '"></i></div><span>' + nf(pct, 0) + '%</span></td></tr>';
+          sisaCell((r.rkap || 0) - real) + '</tr>' +
+          idrRow(i, { wpb: r.wpb || 0, rkap: r.rkap || 0, real: real, m: r.real || [] });
       }).join('');
-      return '<div class="card rk-rk"><div class="rk-sec-h"><h3>RK Warehouse Operation 2026 — WP&amp;B, RKAP &amp; Realisasi (USD)</h3><span class="small muted">Kurs laporan Rp ' + nf(k) + ' / USD · nilai flat (kuning di Excel) = estimasi, realisasi menunggu SA.' + (ed ? ' Klik baris untuk ubah.' : '') + '</span></div>' +
-        '<div class="table-wrap"><table class="grid rk-rkt"><thead><tr><th>No</th><th>Program Kerja</th><th>GL · CC</th><th class="num">WP&amp;B</th><th class="num">RKAP</th>' + BLN.map(function (b) { return '<th class="num">' + b + '</th>'; }).join('') + '<th class="num">Realisasi</th><th>Serapan</th></tr></thead><tbody>' + body +
-        '<tr class="total"><td></td><td>TOTAL</td><td></td><td class="num">' + nf(tot.wpb, 0) + '</td><td class="num">' + nf(tot.rkap, 0) + '</td>' + tot.m.map(function (x) { return '<td class="num small">' + nf(x, 0) + '</td>'; }).join('') + '<td class="num">' + nf(tot.real, 0) + '</td><td class="rk-pct"><span>' + nf(tot.rkap ? tot.real / tot.rkap * 100 : 0, 0) + '%</span></td></tr>' +
+      return '<div class="card rk-rk"><div class="rk-sec-h"><h3>RK Warehouse Operation 2026 — WP&amp;B, RKAP, Realisasi &amp; Sisa (USD)</h3><span class="small muted">Kurs laporan Rp ' + nf(k) + ' / USD · nilai flat (kuning di Excel) = estimasi, realisasi menunggu SA. Klik baris untuk lihat versi IDR' + (ed ? ' &amp; ubah angka' : '') + '.</span></div>' +
+        '<div class="table-wrap"><table class="grid rk-rkt"><thead><tr><th>No</th><th>Program Kerja</th><th>GL · CC</th><th class="num">WP&amp;B</th><th class="num">RKAP</th><th class="num">Realisasi</th><th>Serapan</th>' + BLN.map(function (b) { return '<th class="num">' + b + '</th>'; }).join('') + '<th class="num">Sisa</th></tr></thead><tbody>' + body +
+        '<tr class="total clickable rk-rrow' + (open.tot ? ' open' : '') + '" data-rk="rkidr" data-i="tot" title="Klik untuk lihat versi IDR"><td></td><td>TOTAL</td><td></td><td class="num">' + nf(tot.wpb, 0) + '</td><td class="num">' + nf(tot.rkap, 0) + '</td><td class="num">' + nf(tot.real, 0) + '</td><td class="rk-pct"><div class="rk-pctw"><span>' + nf(tot.rkap ? tot.real / tot.rkap * 100 : 0, 0) + '%</span></div></td>' + tot.m.map(function (x) { return '<td class="num small">' + nf(x, 0) + '</td>'; }).join('') + sisaCell(tot.rkap - tot.real) + '</tr>' +
+        idrRow('tot', tot) +
         '</tbody></table></div></div>';
     }
     function pageBbm() {
@@ -671,9 +692,10 @@
       });
       if (d.rk.length) {
         var w4 = wb.addWorksheet('RK 2026 (USD)');
-        head(w4, [['No', 5], ['Kelompok', 10], ['Program Kerja', 32], ['GL', 12], ['CC', 11], ['WP&B', 13], ['RKAP', 13]].concat(BLN.map(function (b) { return [b, 11]; })).concat([['Realisasi', 13], ['Serapan', 9]]));
-        d.rk.forEach(function (r) { var real = (r.real || []).reduce(function (a, x) { return a + (+x || 0); }, 0); w4.addRow([r.no, r.grp, r.nama, r.gl, r.cc, r.wpb, r.rkap].concat(r.real || []).concat([real, r.rkap ? real / r.rkap : null])); });
-        for (var c = 6; c <= 20; c++) w4.getColumn(c).numFmt = '#,##0.00'; w4.getColumn(21).numFmt = '0%';
+        head(w4, [['No', 5], ['Kelompok', 10], ['Program Kerja', 32], ['GL', 12], ['CC', 11], ['WP&B', 13], ['RKAP', 13], ['Realisasi', 13], ['Serapan', 9]].concat(BLN.map(function (b) { return [b, 11]; })).concat([['Sisa', 13], ['RKAP (IDR)', 17], ['Realisasi (IDR)', 17], ['Sisa (IDR)', 17]]));
+        var kr = d.kursRk || 16700;
+        d.rk.forEach(function (r) { var real = (r.real || []).reduce(function (a, x) { return a + (+x || 0); }, 0), sisa = (r.rkap || 0) - real; var row = w4.addRow([r.no, r.grp, r.nama, r.gl, r.cc, r.wpb, r.rkap, real, r.rkap ? real / r.rkap : null].concat(r.real || []).concat([sisa, (r.rkap || 0) * kr, real * kr, sisa * kr])); if (sisa < 0) [22, 25].forEach(function (c) { row.getCell(c).font = { color: { argb: 'FFC81E1E' }, bold: true }; }); });
+        for (var c = 6; c <= 22; c++) if (c !== 9) w4.getColumn(c).numFmt = '#,##0.00'; w4.getColumn(9).numFmt = '0%'; for (var c2 = 23; c2 <= 25; c2++) w4.getColumn(c2).numFmt = '#,##0';
       }
       var buf = await wb.xlsx.writeBuffer();
       var t = new Date(), name = 'Monitoring RK Warehouse ' + t.getDate() + ' ' + BLN[t.getMonth()] + ' ' + t.getFullYear() + '.xlsx';
@@ -695,6 +717,11 @@
           var here = (location.hash || '').replace(/^#/, '');
           if (href.charAt(0) === '#' && href.slice(1) !== here && href.indexOf('#rk-') !== 0) { e.preventDefault(); location.hash = href; setTimeout(function () { scrollTo(id); }, 400); return; }
           e.preventDefault(); scrollTo(id); return;
+        }
+        if (a === 'rkidr') {
+          var ix = b.getAttribute('data-i'), det = view().querySelector('tr[data-idr="' + ix + '"]'), op = R.rkOpen || (R.rkOpen = {});
+          if (det) { op[ix] = det.classList.toggle('hidden') ? 0 : 1; b.classList.toggle('open', !!op[ix]); }
+          return;
         }
         if (a === 'reload') { b.disabled = true; try { await load(true); rerender(); toast('Data dimuat ulang'); } catch (err) { toast(err.message, true); } b.disabled = false; return; }
         if (a === 'xlsx') { b.disabled = true; try { await exportXlsx(); } catch (err) { toast('Gagal export: ' + err.message, true); } b.disabled = false; return; }
