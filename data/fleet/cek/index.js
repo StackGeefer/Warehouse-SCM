@@ -1,2 +1,2 @@
 /* Daftar bulan Checklist Inspection (maks. 24 bulan) — TERENKRIPSI */
-window.MW_FCEKI = "MWK1.+YU6qB/0aLKqXjdFpMycWheSV1/eINjJj+0ghlc8X7bgRcg7C8mVLTq6gVl181NIJ/FWn+/9NjhvsQL4bDjvlfhZ4eB4n54hTjK34pJmE3SJhS176Hq1x2o=";
+window.MW_FCEKI = "MWK1.B0mUFwAy+IhtBx5ckf8Wc2XhGE5Z3s7srvACH4yt1jJqnWmDGqJvMg7Kmpu3a69FnPTFxTlCkW0Zx2AftEKXYMHTjYB65ObgGyC7Q0+nt4J2Fj1leX2q+PY=";
