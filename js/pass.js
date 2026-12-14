@@ -42,7 +42,10 @@
       if (ctx.ghToken()) {
         try {
           var r = await gh('GET', '/contents/' + path + '?ref=' + ctx.branch + '&t=' + Date.now());
-          return r && r.content != null ? b64text(r.content) : null;
+          if (!r) return null;
+          // file > 1 MB: Contents API tidak mengirim isi -> ambil lewat blob
+          if (!r.content && r.sha && r.size > 0) { var bl = await gh('GET', '/git/blobs/' + r.sha); return b64text(bl.content); }
+          return r.content != null ? b64text(r.content) : null;
         } catch (e) { if (/not found/i.test(e.message)) return null; if (e.code !== 401) throw e; }
       }
       var res = await fetch(path + '?t=' + Date.now(), { cache: 'no-store' });
@@ -83,11 +86,15 @@
         var entries = [], out = {};
         for (var i = 0; i < specs.length; i++) {
           var sp = specs[i], ent = byPath[sp.path];
+          if (sp.delPrefix) { tree.tree.forEach(function (e) { if (e.type === 'blob' && e.path.indexOf(sp.delPrefix) === 0) entries.push({ path: e.path, mode: '100644', type: 'blob', sha: null }); }); continue; }
           if (sp.del) { if (ent) entries.push({ path: sp.path, mode: '100644', type: 'blob', sha: null }); continue; }
           var cur = null;
           if (ent) { var b = await gh('GET', '/git/blobs/' + ent.sha), p = payloadOf(b64text(b.content)); cur = p ? await Vault.decrypt(S.key, p) : null; }
+          var before = sp.skipSame && cur ? JSON.stringify(cur) : null;
           var next = sp.mutate(cur);
           out[sp.path] = next;
+          // isi sama persis -> jangan tulis ulang (file terenkripsi selalu beda, riwayat git jadi bengkak)
+          if (before != null && JSON.stringify(next) === before) continue;
           var blob = await gh('POST', '/git/blobs', { content: fileText(sp.varName, sp.note, await Vault.encrypt(S.key, next)), encoding: 'utf-8' });
           entries.push({ path: sp.path, mode: '100644', type: 'blob', sha: blob.sha });
         }

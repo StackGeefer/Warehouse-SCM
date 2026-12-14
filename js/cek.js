@@ -105,7 +105,7 @@
 
   root.CekModule = function (ctx) {
     var S = ctx.S, esc = ctx.esc, toast = ctx.toast, loading = ctx.loading;
-    var C = S.cek = { months: {}, ttd: {}, filt: null, kind: '', month: null, form: null, trips: null, tripDate: null, unitDate: null };
+    var C = S.cek = { months: {}, ttd: {}, sg: {}, filt: null, kind: '', month: null, form: null, trips: null, tripDate: null, unitDate: null };
 
     function $(s) { return document.querySelector(s); }
     function view() { return document.getElementById('view'); }
@@ -140,7 +140,19 @@
     function badge(st) { return '<span class="badge ' + (ST_CLS[st] || '') + '">' + esc(st) + '</span>'; }
     function clone(o) { return JSON.parse(JSON.stringify(o)); }
     function mpath(m) { return DIR + m + '.js'; }
-    function tpath(m) { return DIR + m + '-ttd.js'; }
+    function tpath(m) { return DIR + m + '-ttd.js'; } // format lama (1 file besar per bulan) — hanya dibaca
+    // Tanda tangan: 1 file kecil per tanda tangan, ditulis sekali (dulu 1 file 3 MB/bulan ditulis ulang tiap simpan -> repo membengkak)
+    function sdir(m) { return DIR + 'ttd/' + m + '/'; }
+    function spath(m, key) { return sdir(m) + String(key).replace(/:rev$/, '-rev').replace(/[^A-Za-z0-9_-]/g, '_') + '.js'; }
+    async function loadSign(m, key) {
+      var ck = m + '/' + key;
+      if (Object.prototype.hasOwnProperty.call(C.sg, ck)) return C.sg[ck];
+      var o = await pass().readJSON(spath(m, key)).catch(function () { return null; }), v;
+      if (o) v = o.v || null;
+      else { var T = await loadTtd(m).catch(function () { return {}; }); v = T[key] || null; }
+      C.sg[ck] = v;
+      return v;
+    }
 
     // ---------- data ----------
     async function loadMonth(m, force) {
@@ -183,7 +195,12 @@
         cur.list = fn(cur.list || []) || cur.list;
         return cur;
       } }];
-      if (ttd) specs.push({ path: tpath(month), varName: 'MW_FCEKT', note: 'Tanda tangan pengemudi ' + month, mutate: function (cur) { cur = cur || {}; ttd(cur); return cur; } });
+      // ttd = { set: { key: dataURL | null }, del: [key] }  (null = tanda tangan dikosongkan)
+      var tset = (ttd && ttd.set) || {}, tdel = (ttd && ttd.del) || [];
+      Object.keys(tset).forEach(function (k) {
+        specs.push({ path: spath(month, k), varName: 'MW_FCEKS', note: 'Tanda tangan Checklist Inspection ' + month, skipSame: true, mutate: function () { return { v: tset[k] || null }; } });
+      });
+      tdel.forEach(function (k) { specs.push({ path: spath(month, k), del: true }); });
       specs.push({ path: IDXP, varName: 'MW_FCEKI', note: 'Daftar bulan Checklist Inspection (maks. ' + KEEP_MONTHS + ' bulan)', mutate: function (cur) {
         cur = cur || { months: [], exportedYears: {} };
         var set = {}; (cur.months || []).concat(keep).forEach(function (m) { set[m] = 1; });
@@ -191,10 +208,11 @@
         cur.months = Object.keys(set).sort(); cur.exportedYears = cur.exportedYears || {};
         C.idx = cur; return cur;
       } });
-      drop.forEach(function (m) { specs.push({ path: mpath(m), del: true }, { path: tpath(m), del: true }); delete C.months[m]; delete C.ttd[m]; });
+      drop.forEach(function (m) { specs.push({ path: mpath(m), del: true }, { path: tpath(m), del: true }, { delPrefix: sdir(m) }); delete C.months[m]; delete C.ttd[m]; });
       var out = await pass().atomicMulti(specs, message);
       C.months[month] = out[mpath(month)].list;
-      if (out[tpath(month)]) C.ttd[month] = out[tpath(month)];
+      Object.keys(tset).forEach(function (k) { C.sg[month + '/' + k] = tset[k] || null; });
+      tdel.forEach(function (k) { C.sg[month + '/' + k] = null; });
       return C.months[month];
     }
 
@@ -633,8 +651,7 @@
       if (!C.form || C.form.id !== id) {
         C.form = clone(r); C.form.origMonth = monthOf(r.date);
         if (isUnit(r)) await ctx.fleet().loadMaster().catch(function () {});
-        var tt = await loadTtd(monthOf(r.date)).catch(function () { return {}; });
-        C.form.sign = tt[id] || null;
+        C.form.sign = await loadSign(monthOf(r.date), id).catch(function () { return null; });
       }
       drawForm();
     }
@@ -914,7 +931,7 @@
             });
             return list;
           }, 'Checklist Inspection: ajukan ' + f.group.program + ' ' + f.group.trips.length + ' armada ' + f.date + ' (' + me() + ')',
-          function (T) { ids.forEach(function (x) { if (sign) T[x] = sign; }); });
+          sign ? { set: ids.reduce(function (o, x) { o[x] = sign; return o; }, {}) } : null);
           clearDraft('trip');
           C.form = null; C.filt = canApprove() ? ST.pending : 'Semua'; C.month = null;
           toast(f.group.program + ': ' + ids.length + ' checklist dibuat (' + nos[0] + ' – ' + nos[nos.length - 1] + ') — menunggu approval');
@@ -936,7 +953,7 @@
           list.push(Object.assign(body, { id: id, no: no, status: unit ? ST.done : ST.pending, jmpStatus: body.jmpNeed ? ST.pending : null, createdBy: me(), createdById: S.user.id, createdAt: at }));
           return list;
         }, 'Checklist Inspection: ' + (f.id ? 'ubah ' + no : 'ajukan ' + (unit ? 'Unit Inspection' : 'checklist')) + ' ' + f.h.unit + ' ' + f.date + ' (' + me() + ')',
-        function (T) { if (sign) T[id] = sign; else delete T[id]; });
+        { set: (function () { var o = {}; o[id] = sign || null; return o; })() });
         if (!f.id) clearDraft(unit ? 'unit' : 'trip');
         C.form = null; C.filt = unit ? TAB_UNIT : canApprove() ? ST.pending : 'Semua'; C.month = null;
         toast(unit ? 'Unit Inspection ' + (no || '') + ' tersubmit' : 'Checklist ' + (no || '') + (need.length ? ' + JMP' : '') + ' diajukan — menunggu approval Mandor / Owner / Co-Owner');
@@ -976,7 +993,7 @@
           var at = new Date().toISOString();
           await save(monthOf(r.date), function (list) {
             return list.map(function (x) { return x.id === id && x.status === ST.review ? Object.assign({}, x, { status: ST.pending, reviewedBy: me(), reviewedById: S.user.id, reviewedAt: at }) : x; });
-          }, 'Checklist Inspection: review HSSE ' + r.no + ' (' + me() + ')', function (T) { T[id + ':rev'] = img; });
+          }, 'Checklist Inspection: review HSSE ' + r.no + ' (' + me() + ')', (function () { var o = {}; o[id + ':rev'] = img; return { set: o }; })());
           ov.remove();
           toast(r.no + ' sudah direview — diteruskan ke approval Mandor / Owner / Co-Owner');
           renderList();
@@ -1074,7 +1091,7 @@
       if (!confirm('Hapus ' + r.no + ' (' + r.h.unit + ', ' + dmy(r.date) + ')?')) return;
       loading('Menghapus…');
       try {
-        await save(monthOf(r.date), function (list) { return list.filter(function (x) { return x.id !== id; }); }, 'Checklist Inspection: hapus ' + r.no + ' (' + me() + ')', function (T) { delete T[id]; delete T[id + ':rev']; });
+        await save(monthOf(r.date), function (list) { return list.filter(function (x) { return x.id !== id; }); }, 'Checklist Inspection: hapus ' + r.no + ' (' + me() + ')', { del: [id, id + ':rev'] });
         if (ctx.audit) ctx.audit('Checklist Inspection', r.no + ' · ' + r.h.unit + ' · ' + r.date, r);
         toast(r.no + ' dihapus'); renderList();
       } catch (e) { toast('Gagal menghapus: ' + e.message, true); }
@@ -1354,7 +1371,7 @@
       try {
         var sign = null;
         var rev = null;
-        if (r.id && r.id !== 'draft') { var T = await loadTtd(monthOf(r.date)).catch(function () { return {}; }); sign = T[r.id] || null; rev = T[r.id + ':rev'] || null; } else sign = r.sign || null;
+        if (r.id && r.id !== 'draft') { var mo = monthOf(r.date); sign = await loadSign(mo, r.id).catch(function () { return null; }); rev = await loadSign(mo, r.id + ':rev').catch(function () { return null; }); } else sign = r.sign || null;
         var doc = await buildPdf(r, sign, rev);
         doc.save((isUnit(r) ? 'UnitInspection_' : 'Checklist_') + String(r.no || 'DRAFT').replace(/[\/\\\s]+/g, '_') + '_' + String(r.h.unit || '').replace(/[\/\\\s]+/g, '_') + '.pdf');
       } catch (e) { console.error(e); toast('Gagal membuat PDF: ' + e.message, true); }
@@ -1602,6 +1619,6 @@
       Object.keys(C.months).forEach(function (m) { (C.months[m] || []).forEach(function (r) { if ((r.status === ST.review && canReview()) || (r.status === ST.pending && canApprove()) || (r.jmpNeed && r.jmpStatus === ST.pending && r.status === ST.ok && canJmp())) n++; }); });
       return n;
     }
-    return { render: render, pendingCount: pendingCount, reset: function () { C.months = {}; C.ttd = {}; C.idx = null; C.form = null; C.filt = null; C.kind = ''; C.month = null; } };
+    return { render: render, pendingCount: pendingCount, reset: function () { C.months = {}; C.ttd = {}; C.sg = {}; C.idx = null; C.form = null; C.filt = null; C.kind = ''; C.month = null; } };
   };
 })(typeof window !== 'undefined' ? window : this);
