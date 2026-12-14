@@ -367,7 +367,7 @@
       function bars(rows, max, series) {
         max = Math.max(1, max);
         return '<div class="ana-chart" role="img" aria-label="Grafik per hari"><div class="ana-plot">' +
-          '<div class="ana-grid"><i style="bottom:100%"><span>' + max + '</span></i><i style="bottom:' + (Math.round(max / 2) / max * 100) + '%"><span>' + Math.round(max / 2) + '</span></i><i style="bottom:0"><span>0</span></i></div>' +
+          '<div class="cek-gridline"><i style="bottom:100%"><span>' + max + '</span></i><i style="bottom:' + (Math.round(max / 2) / max * 100) + '%"><span>' + Math.round(max / 2) + '</span></i><i style="bottom:0"><span>0</span></i></div>' +
           rows.map(function (r) {
             return '<div class="ana-col' + (r.d === t0 ? ' today' : '') + (r.d > t0 ? ' future' : '') + '" data-tip="' + esc(r.tip) + '">' +
               series.map(function (s) { var val = r[s.k] || 0; return '<b class="ana-bar ' + s.cls + '" style="height:' + (val / max * 100) + '%"></b>'; }).join('') + '</div>';

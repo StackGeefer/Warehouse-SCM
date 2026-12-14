@@ -51,7 +51,7 @@
   };
 
   // Repo GitHub tempat data website disimpan (bisa diganti di Pengaturan)
-  var APP_VERSION = '20261212k'; // samakan dengan ?v= di index.html setiap rilis
+  var APP_VERSION = '20261214a'; // samakan dengan ?v= di index.html setiap rilis
   var DEFAULT_REPO = 'StackGeefer/Warehouse-SCM';
   var GH_BRANCH = 'main';
   var RECENT_MS = 15 * 60 * 1000;
@@ -2078,7 +2078,9 @@
       var ds = clone(S.ds), touched = {};
       // detail transaksi MB51 versi aktif ikut digabung (untuk Analisa Material)
       if (parsed.some(function (p) { return p.parts.some(function (pt) { return pt.type === 'mb51'; }); })) {
-        try { ds.mb51det = clone((await loadDet()) || { m: {}, mt: {}, min: null, max: null, rows: 0 }); } catch (e) { ds.mb51det = { m: {}, mt: {}, min: null, max: null, rows: 0 }; }
+        loading('Memuat riwayat detail MB51…');
+        try { ds.mb51det = await loadDetHistory(); }
+        catch (e) { loading(false); S.lastLog = log.concat(['✗ ' + e.message]).join('\n'); toast(e.message, true); return; }
       }
       parsed.forEach(function (p) {
         var notes = Model.ingest(ds, p, S.settings);
@@ -2377,24 +2379,46 @@
     if (S.pending) S.pending.stale = !!(S.pending.man && repoMan && repoMan.updatedAt > S.pending.man.updatedAt);
   }
   // Detail transaksi MB51 (semua movement type) — dimuat saat dibutuhkan (Analisa Material)
-  async function loadDet() {
-    var v = Vault.activeVersion(S.man, 'mb51');
+  // ver (opsional) = versi tertentu (dipakai saat upload untuk mencari riwayat detail); tanpa ver = versi aktif (di-cache)
+  async function loadDet(ver) {
+    var v = ver || Vault.activeVersion(S.man, 'mb51');
     if (!v || !v.info || !v.info.det) return null;
-    var id = v.id + '-det';
-    if (S.det && S.det.id === v.id) return S.det.data;
-    var cached = await Store.get('mb51det');
-    if (cached && cached.id === v.id) { S.det = cached; return cached.data; }
+    var id = v.id + '-det', want = v.info.det;
+    // cache hanya dipakai bila jumlah barisnya sama dengan manifest (file detail bisa diperbaiki tanpa ganti versi)
+    var fresh = function (c) { return c && c.id === v.id && c.data && (!want || c.data.rows === want); };
+    if (!ver) {
+      if (fresh(S.det)) return S.det.data;
+      var cached = await Store.get('mb51det');
+      if (fresh(cached)) { S.det = cached; return cached.data; }
+    }
     var payload = localPayload(Vault.snapPath(id));
     if (!payload) {
-      await loadScript(Vault.snapPath(id) + '?v=' + encodeURIComponent(id));
+      if (window.MW_SNAP) delete window.MW_SNAP[id];
+      await loadScript(Vault.snapPath(id) + '?v=' + encodeURIComponent(id + '-' + want));
       payload = window.MW_SNAP && window.MW_SNAP[id];
     }
     if (!payload) throw new Error('file detail MB51 tidak ditemukan');
     var data = await Vault.decrypt(S.key, payload);
     if (window.MW_SNAP) delete window.MW_SNAP[id];
-    S.det = { id: v.id, data: data };
-    await Store.set('mb51det', S.det);
+    if (!ver) { S.det = { id: v.id, data: data }; await Store.set('mb51det', S.det); }
     return data;
+  }
+  // Riwayat detail MB51 untuk digabung saat upload: versi aktif, bila gagal / lebih sedikit → versi lain yang paling lengkap.
+  // Tidak pernah diam-diam mulai dari kosong bila ada versi yang punya detail (riwayat bisa hilang).
+  async function loadDetHistory() {
+    var vers = ((S.man.versions || {}).mb51 || []).filter(function (v) { return v.info && v.info.det; });
+    if (!vers.length) return { m: {}, mt: {}, min: null, max: null, rows: 0 };
+    var act = Vault.activeVersion(S.man, 'mb51'), best = null, errs = [];
+    vers.sort(function (a, b) { return (b.id === (act && act.id)) - (a.id === (act && act.id)) || (b.info.det - a.info.det); });
+    for (var i = 0; i < vers.length; i++) {
+      try {
+        var d = await loadDet(vers[i].id === (act && act.id) ? null : vers[i]);
+        if (d && d.rows && (!best || d.rows > best.rows)) best = d;
+        if (best && best.rows >= vers[0].info.det && i === 0) break;
+      } catch (e) { errs.push(vers[i].id + ': ' + e.message); }
+    }
+    if (!best) throw new Error('Riwayat detail MB51 gagal dimuat (' + errs.join('; ') + '). Upload dibatalkan supaya riwayat transaksi untuk Analisa Material tidak hilang — coba muat ulang halaman lalu upload lagi.');
+    return clone(best);
   }
   async function loadData() {
     var ds = { stock: null, oa: null, mb51: null };
