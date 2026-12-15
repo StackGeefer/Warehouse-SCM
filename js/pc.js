@@ -229,6 +229,7 @@
     async function render() {
       stopPoll();
       var r = ctx.routeArg();
+      if (r && r.indexOf('analisa-') === 0) return renderAnalisa(r.slice(8));
       if (r) return renderCheck(r);
       var v = view();
       v.innerHTML = '<div class="card card-pad muted">Memuat Physical Check…</div>';
@@ -250,12 +251,129 @@
         list.map(function (c) {
           var pct = c.n ? Math.round((c.done || 0) / c.n * 100) : 0;
           return '<tr class="clickable" data-pc-open="' + esc(c.id) + '"><td><b>' + esc(c.title) + '</b><div class="small muted">dibuat ' + esc(c.by || '') + ' · ' + fmtTime(c.createdAt) + (c.baseName ? ' · base: ' + esc(c.baseName) : '') + '</div></td>' +
-            '<td class="nowrap">' + fmtDate(c.date) + '</td>' +
+            '<td class="nowrap"><a class="btn sm pca-btn" href="#/pc/analisa-' + esc(c.id) + '" title="Jam & hari pengisian, hari kosong, per penghitung">Analisa</a>' + fmtDate(c.date) + '</td>' +
             '<td style="min-width:190px"><div class="small"><b>' + (c.done || 0) + '</b> / ' + (c.n || 0) + ' KIMAP dihitung</div><div class="progress" style="margin-top:4px"><i style="width:' + pct + '%"></i></div>' + (c.lastAt ? '<div class="small muted">terakhir diisi ' + fmtTime(c.lastAt) + '</div>' : '') + '</td>' +
             '<td>' + (isOpen(c) ? '<span class="badge warn">Berjalan</span>' : '<span class="badge ok">Selesai</span>') + '</td>' +
             '<td class="right"><a class="btn sm primary" href="#/pc/' + esc(c.id) + '">' + (isOpen(c) && canInput() ? 'Isi' : 'Lihat') + '</a></td></tr>';
         }).join('') + '</tbody></table></div>';
     }
+    // ================= Analisa: jam & hari pengisian =================
+    // Waktu per KIMAP = saat pertama kali dihitung (x.fa); data lama tanpa fa memakai waktu isian terakhir (x.at)
+    var HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    var SESI_GAP = 30; // menit: jeda > 30 menit = sesi baru
+    function dkey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+    function hm(mi) { return pad(Math.floor(mi / 60)) + ':' + pad(mi % 60); }
+    function addDay(k, n) { var p = k.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2] + n); return dkey(d); }
+    function dowOf(k) { var p = k.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).getDay(); }
+    async function renderAnalisa(id) {
+      var v = view();
+      v.innerHTML = '<div class="card card-pad muted">Memuat analisa Physical Check…</div>';
+      var meta, data;
+      try {
+        await loadIndex(true);
+        meta = P.idx.list.filter(function (c) { return c.id === id; })[0];
+        if (!meta) { v.innerHTML = '<div class="card card-pad">Physical Check tidak ditemukan. <a href="#/pc">← Kembali</a></div>'; return; }
+        data = await pass().readJSON(itemsPath(id));
+      } catch (e) { v.innerHTML = '<div class="card card-pad"><b>Gagal memuat</b><div class="small muted">' + esc(e.message) + '</div><a href="#/pc">← Kembali</a></div>'; return; }
+      if (ctx.route() !== 'pc' || ctx.routeArg() !== 'analisa-' + id) return;
+      var items = (data && data.items) || [];
+      var ev = items.filter(function (x) { return x.q != null && (x.fa || x.at); }).map(function (x) {
+        var t = new Date(x.fa || x.at);
+        return { t: t.getTime(), d: dkey(t), h: t.getHours(), mi: t.getHours() * 60 + t.getMinutes(), by: x.fb || x.by || '—', m: codeOf(x) };
+      }).sort(function (a, b) { return a.t - b.t; });
+      var start = String(meta.date || (meta.createdAt || '').slice(0, 10) || today()).slice(0, 10);
+      var end = isOpen(meta) ? today() : dkey(new Date(meta.closedAt || meta.lastAt || Date.now()));
+      if (ev.length && ev[0].d < start) start = ev[0].d;
+      if (ev.length && ev[ev.length - 1].d > end) end = ev[ev.length - 1].d;
+      var old = P.an && P.an.id === id ? P.an : null;
+      P.an = { id: id, meta: meta, n: items.length, ev: ev, start: start, end: end,
+        from: old ? old.from : start, to: old ? old.to : end, h1: old ? old.h1 : 0, h2: old ? old.h2 : 24, who: old ? old.who : '' };
+      drawAnalisa();
+    }
+    function drawAnalisa() {
+      var A = P.an, v = view();
+      var ev = A.ev.filter(function (e) { return e.d >= A.from && e.d <= A.to && e.h >= A.h1 && e.h < A.h2 && (!A.who || e.by === A.who); });
+      var days = []; for (var k = A.from; k <= A.to && days.length < 400; k = addDay(k, 1)) days.push(k);
+      var byDay = {}; days.forEach(function (k) { byDay[k] = []; });
+      ev.forEach(function (e) { if (byDay[e.d]) byDay[e.d].push(e); });
+      var whoAll = {}; A.ev.forEach(function (e) { whoAll[e.by] = 1; });
+      var hourOpt = function (sel, lo, hi, end) { var s = ''; for (var h = lo; h <= hi; h++) s += '<option value="' + h + '"' + (h === sel ? ' selected' : '') + '>' + pad(h) + ':00' + (end && h === 24 ? ' (akhir hari)' : '') + '</option>'; return s; };
+      var active = days.filter(function (k) { return byDay[k].length; });
+      var empty = days.filter(function (k) { return !byDay[k].length; });
+      var tdy = today(), emptyWork = empty.filter(function (k) { var w = dowOf(k); return k !== tdy && w !== 0 && w !== 6; });
+      var emptyPast = empty.filter(function (k) { return k !== tdy; });
+      var hc = {}; ev.forEach(function (e) { hc[e.h] = (hc[e.h] || 0) + 1; });
+      var peak = Object.keys(hc).sort(function (a, b) { return hc[b] - hc[a]; })[0];
+      var tile = function (lbl, val, sub, cls) { return '<div class="pca-tile' + (cls ? ' ' + cls : '') + '"><div class="pca-tl">' + lbl + '</div><div class="pca-tv">' + val + '</div>' + (sub ? '<div class="small muted">' + sub + '</div>' : '') + '</div>'; };
+      var fmtD = function (k) { return HARI[dowOf(k)] + ', ' + fmtDate(k); };
+      // jam yang ditampilkan di peta panas
+      var hLo = 7, hHi = 17; ev.forEach(function (e) { if (e.h < hLo) hLo = e.h; if (e.h > hHi) hHi = e.h; });
+      hLo = Math.max(hLo, A.h1); hHi = Math.min(hHi, A.h2 - 1);
+      var maxCell = 1; days.forEach(function (k) { var c = {}; byDay[k].forEach(function (e) { c[e.h] = (c[e.h] || 0) + 1; if (c[e.h] > maxCell) maxCell = c[e.h]; }); });
+      function sesi(list) {
+        var out = [], cur = null;
+        list.forEach(function (e) { if (cur && e.mi - cur.b <= SESI_GAP) { cur.b = e.mi; cur.n++; } else { cur = { a: e.mi, b: e.mi, n: 1 }; out.push(cur); } });
+        return out;
+      }
+      var dayRows = days.map(function (k) {
+        var L = byDay[k], w = dowOf(k), we = w === 0 || w === 6;
+        if (!L.length && k === tdy) return '<tr><td class="nowrap">' + fmtD(k) + '</td><td class="right">0</td><td colspan="2"><span class="badge warn">Hari ini · belum ada isian</span></td></tr>';
+        if (!L.length) return '<tr class="pca-empty' + (we ? ' we' : '') + '"><td class="nowrap">' + fmtD(k) + '</td><td class="right">0</td><td colspan="2">' + (we ? '<span class="badge">Kosong · akhir pekan</span>' : '<span class="badge bad">Kosong</span>') + '</td></tr>';
+        var who = {}; L.forEach(function (e) { who[e.by] = (who[e.by] || 0) + 1; });
+        return '<tr><td class="nowrap"><b>' + fmtD(k) + '</b></td><td class="right"><b>' + L.length + '</b></td>' +
+          '<td>' + sesi(L).map(function (s) { return '<span class="pca-sesi">' + hm(s.a) + '–' + hm(s.b) + ' <b>' + s.n + '</b></span>'; }).join(' ') + '</td>' +
+          '<td class="small">' + Object.keys(who).sort(function (a, b) { return who[b] - who[a]; }).map(function (n) { return esc(n) + ' (' + who[n] + ')'; }).join(', ') + '</td></tr>';
+      }).join('');
+      var heat = '<div class="table-wrap"><table class="grid pca-heat"><thead><tr><th>Tanggal</th>';
+      for (var h = hLo; h <= hHi; h++) heat += '<th>' + pad(h) + '</th>';
+      heat += '<th class="right">Total</th></tr></thead><tbody>' + days.map(function (k) {
+        var c = {}; byDay[k].forEach(function (e) { c[e.h] = (c[e.h] || 0) + 1; });
+        var s = '<tr><td class="nowrap">' + HARI[dowOf(k)].slice(0, 3) + ' ' + fmtDate(k).replace(/ \d{4}$/, '') + '</td>';
+        for (var h = hLo; h <= hHi; h++) { var n = c[h] || 0, a = n ? 0.15 + 0.85 * n / maxCell : 0; s += '<td class="pca-cell' + (a > 0.55 ? ' hi' : '') + '"' + (n ? ' style="background:rgba(10,92,194,' + a.toFixed(2) + ')"' : '') + ' title="' + fmtDate(k) + ' ' + pad(h) + ':00–' + pad(h) + ':59 · ' + n + ' KIMAP">' + (n || '') + '</td>'; }
+        return s + '<td class="right"><b>' + (byDay[k].length || '') + '</b></td></tr>';
+      }).join('') + '</tbody></table></div>';
+      var who = {}; ev.forEach(function (e) {
+        var o = who[e.by] || (who[e.by] = { n: 0, days: {}, lo: 1e9, hi: -1 });
+        o.n++; o.days[e.d] = 1; if (e.mi < o.lo) o.lo = e.mi; if (e.mi > o.hi) o.hi = e.mi;
+      });
+      var whoRows = Object.keys(who).sort(function (a, b) { return who[b].n - who[a].n; }).map(function (n) {
+        var o = who[n], nd = Object.keys(o.days).length;
+        return '<tr><td><b>' + esc(n) + '</b></td><td class="right">' + o.n + '</td><td class="right">' + nd + '</td><td class="right">' + Math.round(o.n / nd) + '</td><td class="nowrap">' + hm(o.lo) + ' – ' + hm(o.hi) + '</td></tr>';
+      }).join('');
+      var filtered = A.from !== A.start || A.to !== A.end || A.h1 !== 0 || A.h2 !== 24 || A.who;
+      v.innerHTML = (ctx.tabs ? ctx.tabs('pc') : '') +
+        '<div class="card card-pad" style="margin-bottom:12px"><div class="toolbar"><div><a href="#/pc" class="small">← Physical Check</a>' +
+        '<h3 style="margin:4px 0 2px">Analisa jam &amp; hari pengisian — ' + esc(A.meta.title) + '</h3>' +
+        '<div class="small muted">Waktu tiap KIMAP = saat <b>pertama kali dihitung</b> (koreksi setelahnya tidak menggeser jam). Sesi = isian beruntun dengan jeda ≤ ' + SESI_GAP + ' menit.</div></div>' +
+        '<span class="spacer"></span><a class="btn sm primary" href="#/pc/' + esc(A.id) + '">Buka Physical Check</a></div>' +
+        '<div class="pca-filt" id="pcaFilt">' +
+          '<label>Dari <input class="input sm" type="date" data-pca="from" value="' + A.from + '" min="' + A.start + '" max="' + A.end + '"></label>' +
+          '<label>Sampai <input class="input sm" type="date" data-pca="to" value="' + A.to + '" min="' + A.start + '" max="' + A.end + '"></label>' +
+          '<label>Jam <select class="select sm" data-pca="h1">' + hourOpt(A.h1, 0, 23) + '</select></label>' +
+          '<label>s/d <select class="select sm" data-pca="h2">' + hourOpt(A.h2, 1, 24, true) + '</select></label>' +
+          '<label>Penghitung <select class="select sm" data-pca="who"><option value="">Semua</option>' + Object.keys(whoAll).sort().map(function (n) { return '<option' + (n === A.who ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></label>' +
+          (filtered ? '<button class="btn sm" data-pca="reset">Reset filter</button>' : '') + '</div></div>' +
+        '<div class="pca-tiles">' +
+          tile('KIMAP dihitung' + (filtered ? ' (sesuai filter)' : ''), ev.length.toLocaleString('id-ID'), 'dari ' + A.n.toLocaleString('id-ID') + ' KIMAP (' + (A.n ? Math.round(ev.length / A.n * 100) : 0) + '%)' + (A.h1 !== 0 || A.h2 !== 24 ? ' · jam ' + pad(A.h1) + ':00–' + pad(A.h2) + ':00' : '')) +
+          tile('Hari ada isian', active.length + ' / ' + days.length + ' hari', active.length ? 'rata-rata ' + Math.round(ev.length / active.length) + ' KIMAP per hari aktif' : '') +
+          tile('Hari kosong', emptyPast.length + ' hari', emptyWork.length ? '<b style="color:var(--bad)">' + emptyWork.length + ' hari kerja</b>: ' + emptyWork.map(function (k) { return fmtDate(k).replace(/ \d{4}$/, ''); }).join(', ') : (emptyPast.length ? 'semua akhir pekan' : 'tidak ada') + (empty.length > emptyPast.length ? ' · hari ini belum ada isian' : ''), emptyWork.length ? 'bad' : '') +
+          tile('Jam paling ramai', peak != null ? pad(+peak) + ':00–' + pad(+peak) + ':59' : '—', peak != null ? hc[peak] + ' KIMAP' : '') +
+        '</div>' +
+        '<div class="card" style="margin-bottom:12px"><div class="card-pad" style="padding-bottom:0"><b>Per hari</b> <span class="small muted">jam isi (jumlah KIMAP per sesi)</span></div><div class="table-wrap"><table class="grid"><thead><tr><th>Tanggal</th><th class="right">KIMAP</th><th>Jam isi</th><th>Penghitung</th></tr></thead><tbody>' + dayRows + '</tbody></table></div></div>' +
+        '<div class="card" style="margin-bottom:12px"><div class="card-pad" style="padding-bottom:0"><b>Peta jam</b> <span class="small muted">jumlah KIMAP dihitung per jam (makin gelap makin banyak)</span></div>' + heat + '</div>' +
+        '<div class="card"><div class="card-pad" style="padding-bottom:0"><b>Per penghitung</b> <span class="small muted">akun yang menyimpan isian</span></div><div class="table-wrap"><table class="grid"><thead><tr><th>Akun</th><th class="right">KIMAP</th><th class="right">Hari aktif</th><th class="right">Rata-rata/hari</th><th>Rentang jam</th></tr></thead><tbody>' + (whoRows || '<tr><td colspan="5" class="muted">Belum ada isian pada filter ini.</td></tr>') + '</tbody></table></div></div>';
+      var fb = document.getElementById('pcaFilt');
+      fb.addEventListener('change', function (e) {
+        var t = e.target.closest('[data-pca]'); if (!t) return;
+        var f = t.getAttribute('data-pca'), val = t.value;
+        if (f === 'from' || f === 'to') { if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return; A[f] = val < A.start ? A.start : val > A.end ? A.end : val; if (A.from > A.to) { if (f === 'from') A.to = A.from; else A.from = A.to; } }
+        else if (f === 'h1' || f === 'h2') { A[f] = +val; if (A.h1 >= A.h2) { if (f === 'h1') A.h2 = A.h1 + 1; else A.h1 = A.h2 - 1; } }
+        else if (f === 'who') A.who = val;
+        drawAnalisa();
+      });
+      fb.addEventListener('click', function (e) { if (e.target.closest('[data-pca="reset"]')) { A.from = A.start; A.to = A.end; A.h1 = 0; A.h2 = 24; A.who = ''; drawAnalisa(); } });
+    }
+
     function createCard() {
       var d = new Date();
       return '<details class="card card-pad pc-create" style="margin-bottom:14px"' + (P.idx.list.length ? '' : ' open') + '><summary style="cursor:pointer;font-weight:800">+ Create Physical Check</summary>' +
@@ -1037,6 +1155,8 @@
               Object.keys(p).forEach(function (f) { if (FIELDS.indexOf(f) >= 0) x[f] = p[f]; });
               if (x.q === 0) x.k = null;
               x.by = by; x.at = now;
+              // waktu & akun pertama kali dihitung (untuk Analisa jam/hari) — tidak berubah saat dikoreksi
+              if (x.q == null) { delete x.fa; delete x.fb; } else if (!x.fa) { x.fa = now; x.fb = by; }
             });
             done = cur.items.filter(function (x) { return x.q != null; }).length;
             items = cur.items;

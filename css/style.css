@@ -1434,3 +1434,19 @@ tr.user-row:hover .drag-h { color: var(--brand); }
 .rk-idr-m { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 6px; font-size: 12px; }
 .rk-idr-m i { font-style: normal; color: var(--muted); margin-right: 4px; }
 @media (max-width: 700px) { .rk-idr-g { grid-template-columns: repeat(2, minmax(130px, 1fr)); } }
+
+/* Physical Check — Analisa jam & hari */
+.pca-btn { margin-right: 8px; }
+.pca-filt { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 12px; }
+.pca-filt label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.pca-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.pca-tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+.pca-tile.bad { border-color: var(--bad); background: var(--bad-soft); }
+.pca-tl { font-size: 12px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+.pca-tv { font-size: 22px; font-weight: 800; margin: 2px 0; }
+.pca-sesi { display: inline-block; padding: 2px 8px; margin: 1px 2px 1px 0; border-radius: 999px; background: var(--brand-soft); font-size: 12px; white-space: nowrap; }
+tr.pca-empty td { background: var(--bad-soft); }
+tr.pca-empty.we td { background: var(--surface-2); color: var(--muted); }
+.pca-heat th, .pca-heat td.pca-cell { text-align: center; min-width: 34px; padding: 6px 4px; }
+.pca-heat td.pca-cell { font-size: 12px; font-weight: 700; }
+.pca-heat td.pca-cell.hi { color: #fff; }
