@@ -51,7 +51,7 @@
   };
 
   // Repo GitHub tempat data website disimpan (bisa diganti di Pengaturan)
-  var APP_VERSION = '20261215a'; // samakan dengan ?v= di index.html setiap rilis
+  var APP_VERSION = '20261216a'; // samakan dengan ?v= di index.html setiap rilis
   var DEFAULT_REPO = 'StackGeefer/Warehouse-SCM';
   var GH_BRANCH = 'main';
   var RECENT_MS = 15 * 60 * 1000;
@@ -321,12 +321,12 @@
     pass: ['Pass Keluar Barang', 'Material keluar dari gudang — approval Owner / Co-Owner, lalu PDF Pass Keluar'],
     terima: ['Penerimaan Material', 'Material masuk — BASTB, SPB, LHPB & Form Denda Keterlambatan (TKO B7-084 Lampiran 3–7) dalam satu form'],
     'terima-riwayat': ['Riwayat Penerimaan Material', 'Approval Owner / Co-Owner, tanda tangan otomatis, export PDF atau Excel'],
-    kembali: ['Pengembalian Material & Penitipan DC', 'BA Pengembalian Material (TKO B7-044) & BA Penitipan Material Direct Charge (Memo VP SCM 2230)'],
+    kembali: ['Pengembalian & Penitipan Material', 'BA Pengembalian Material (TKO B7-044) & BA Penitipan Material — Direct Charge / Stock (Memo VP SCM 2230)'],
     pc: ['Physical Check & Checklist Inspection', 'Cek fisik stok gudang (Physical Check) & Ceklist Kondisi Warehouse (Checklist Gudang)'],
     rk: ['Monitoring RK Warehouse', 'Kontrak sewa (HTE, Vacuum Truck, Crane & Tronton), BBM & RK lainnya — GL, Cost Center, No. PR / RO / SA & sisa anggaran'],
     bbm: ['Monitoring BBM', 'Forecast & status anggaran BBM, Handling Fee & Pelumas — GL, Cost Center, No. PR / RO / SA per bulan'],
     pcg: ['Physical Check & Checklist Inspection', 'Ceklist Kondisi Warehouse — Pagar, Bangunan, Tools & Alat Angkat · tanda tangan Petugas & Pengawas'],
-    'kembali-riwayat': ['Riwayat Pengembalian Material & Penitipan DC', 'Approval Gerald / Seto, tanda tangan otomatis, masa penitipan Direct Charge & export PDF'],
+    'kembali-riwayat': ['Riwayat Pengembalian & Penitipan Material', 'Approval Gerald / Seto, tanda tangan otomatis, masa penitipan material & export PDF'],
     angber: ['Reservasi Armada', 'Angkutan Berat — Crane, Picker, Tronton, Trailer, Vacuum Truck & Forklift'],
     'angber-riwayat': ['Riwayat Armada', 'Riwayat pemakaian angkutan berat per bulan — filter, edit & export Excel'],
     'angber-cek': ['Checklist Inspection', 'TKO B8-079 Keselamatan Transportasi Darat — Pre-Journey Inspection (F004), Pre-Journey Assessment (F001), JMP (F002) & Daftar Periksa LTS (F003)']
@@ -403,10 +403,13 @@
     if (!hasData()) { view.innerHTML = emptyData(); return; }
     var f = S.filters;
     function chip(k, label) { return '<span class="chip-toggle' + (f[k] ? ' on' : '') + '" data-filter="' + k + '">' + esc(label) + '</span>'; }
+    var dm = descMode();
+    var dseg = '<span class="seg-desc" title="Deskripsi yang ditampilkan: New KIMAP (baru) atau KIMAP lama">' +
+      '<span class="chip-toggle' + (dm === 'baru' ? ' on' : '') + '" data-desc="baru">Desc baru</span><span class="chip-toggle' + (dm === 'lama' ? ' on' : '') + '" data-desc="lama">Desc lama</span></span>';
     view.innerHTML =
       '<div class="search-hero">' +
       '<div class="searchbox">' + ICON.search + '<input id="q" autocomplete="off" spellcheck="false" placeholder="Cari KIMAP atau deskripsi — contoh: flange 3&quot; 150" value="' + esc(S.q) + '"><span class="kbd">/</span></div>' +
-      '<div class="chips">' + chip('home', 'Stock ' + homeName()) + chip('zone', 'Ada stok Field lain (BAU)') + chip('oa', 'Ada kontrak aktif') +
+      '<div class="chips">' + dseg + chip('home', 'Stock ' + homeName()) + chip('zone', 'Ada stok Field lain (BAU)') + chip('oa', 'Ada kontrak aktif') +
       '<select class="select sm" id="agingSel" title="Klasifikasi aging — Pedoman Pengelolaan Logistik SHU A7-009"><option value="">Semua aging</option>' +
       Object.keys(AGING).map(function (k) { return '<option value="' + k + '"' + (S.aging === k ? ' selected' : '') + '>' + AGING[k][0] + '</option>'; }).join('') + '</select>' +
       '<span class="examples">Contoh: <a href="#" data-ex="flange 3&quot; 150">flange 3" 150</a><a href="#" data-ex="gate valve 2&quot; 600">gate valve 2" 600</a><a href="#" data-ex="stud bolt 5/8">stud bolt 5/8</a></span>' +
@@ -474,11 +477,14 @@
     box.innerHTML = banner + '<div class="table-wrap tall"><table class="grid" id="resTable"><thead>' + head + '</thead><tbody>' + rows + more + '</tbody></table></div>';
   }
 
+  // Cari Material: tampilkan deskripsi New KIMAP (baru) atau deskripsi KIMAP lama
+  function descMode() { return S.descMode || (S.descMode = Store.load('descMode', 'baru') === 'lama' ? 'lama' : 'baru'); }
+  function descOf(o) { return descMode() === 'lama' && /^\d{12}$/.test(o.m) && o.oldDesc && o.oldDesc[0] ? o.oldDesc[0] : o.d; }
   function resultRow(o, viaSyn) {
     var it = item(o.m), F = mainFields();
     var canBau = o.zoneStock > 0 || o.other > 0;
     return '<tr class="clickable' + (active(it) ? ' in-cart' : '') + '" data-m="' + esc(o.m) + '">' +
-      '<td class="mat-cell"><div class="mat-desc">' + esc(o.d) + (o.u ? '<span class="uom">' + esc(o.u) + '</span>' : '') + '</div><div class="mat-code">' + esc(o.m) + ' ' + agingBadge(o) + pcBadge(o) + (viaSyn ? ' <span class="badge syn" title="Ditemukan lewat sinonim">sinonim</span>' : '') + '</div></td>' +
+      '<td class="mat-cell"><div class="mat-desc">' + esc(descOf(o)) + (o.u ? '<span class="uom">' + esc(o.u) + '</span>' : '') + '</div><div class="mat-code">' + esc(o.m) + (descMode() === 'lama' && o.old && o.old[0] && o.old[0] !== o.m ? ' <span class="muted" title="KIMAP lama">· ' + esc(o.old[0]) + '</span>' : '') + ' ' + agingBadge(o) + pcBadge(o) + (viaSyn ? ' <span class="badge syn" title="Ditemukan lewat sinonim">sinonim</span>' : '') + '</div></td>' +
       '<td>' + priceCell(o) + '</td>' +
       F.map(function (x) { return '<td class="num">' + qtyPill(o.fs[x.i], x.f.home, fieldTitle(o, x.f)) + '</td>'; }).join('') +
       '<td class="c">' + otherBtn(o) + '</td>' +
@@ -570,7 +576,7 @@
     }).join('');
 
     d.innerHTML =
-      '<div class="drawer-head"><div style="flex:1;min-width:0"><div class="mat-code">' + esc(o.m) + (o.u ? ' · ' + esc(o.u) : '') + ' ' + agingBadge(o) + '</div><h2>' + esc(o.d) + '</h2>' +
+      '<div class="drawer-head"><div style="flex:1;min-width:0"><div class="mat-code">' + esc(o.m) + (o.u ? ' · ' + esc(o.u) : '') + ' ' + agingBadge(o) + '</div><h2>' + esc(descOf(o)) + '</h2>' + (descOf(o) !== o.d ? '<div class="small muted">Desc baru: ' + esc(o.d) + '</div>' : '') +
       '<div class="picks" style="margin-top:12px">' + pick('ro', o.m, it && it.ro.on, !o.oa.length) + pick('bau', o.m, it && it.bau.on, false) + pick('out', o.m, isOut(it), false) +
       '<button class="btn sm ghost" data-act="copy" data-m="' + esc(o.m) + '" title="Salin KIMAP, deskripsi & stok">Salin KIMAP</button>' +
       '<button class="btn sm primary ana-btn" data-act="analisa" data-m="' + esc(o.m) + '" title="Tabel transaksi MB51 material ini — filter movement type">Analisa Material (MB51)</button></div></div>' +
@@ -1411,7 +1417,7 @@
         rows.slice(0, 400).map(function (x) {
           return '<tr><td class="nowrap">' + esc(fmtDateTime(x.at)) + '</td><td><b>' + esc(x.by) + '</b><div class="small">' + roleBadge(x.role) + '</div></td><td>' + esc(x.modul) + '</td><td>' + esc(x.label) + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '<div class="muted">Belum ada data yang dihapus.</div>') +
-      '<div class="small muted">Dicatat otomatis setiap ada data yang dihapus (Register, Penerimaan Material, Pengembalian Material &amp; Penitipan DC, Pass Keluar, Reservasi Armada, Riwayat Order, Dokumen TKO, Foto login, Pengguna). Menyimpan ' + AUDIT_MAX + ' catatan terakhir.</div>';
+      '<div class="small muted">Dicatat otomatis setiap ada data yang dihapus (Register, Penerimaan Material, Pengembalian &amp; Penitipan Material, Pass Keluar, Reservasi Armada, Riwayat Order, Dokumen TKO, Foto login, Pengguna). Menyimpan ' + AUDIT_MAX + ' catatan terakhir.</div>';
   }
   var Ana = null;
   function anaMod() {
@@ -1913,7 +1919,7 @@
       '<input class="input sm" id="cpPw2" type="password" placeholder="Ulangi password baru" autocomplete="new-password">' +
       '<button class="btn sm primary" data-act="change-pw">Simpan</button></div></div></div>' +
       '<div class="small muted" style="margin-top:10px">' + USER_TOOLS_NOTE + '</div>' +
-      '<div class="small muted" style="margin-top:10px"><b>Owner Utama</b>: atur token GitHub &amp; pengguna. <b>Co-Owner</b>: upload data SAP, pilih versi data, kelola order/dokumen/foto/sinonim — publikasi memakai token Owner Utama. <b>Warehouse</b>: material, kontrak, Call Order, ajukan Pass Keluar, Register, Penerimaan Material &amp; Pengembalian Material/Penitipan DC (tanpa edit/hapus), Reservasi Armada. <b>Receiving</b>: seperti Warehouse + edit &amp; hapus Register, Penerimaan Material &amp; Pengembalian Material/Penitipan DC. <b>Mandor</b>: hanya Angkutan Berat — Reservasi &amp; Riwayat Armada (isi, edit &amp; master armada) + approve Checklist Inspection. <b>Operator</b> (pengemudi): hanya Angkutan Berat — mengisi Unit Inspection harian &amp; melihat Riwayat Armada. <b>Dispatcher</b> &amp; <b>HSSE</b>: membuat Checklist Perjalanan (tanda tangan pembuat) + Unit Inspection; approval Mandor / Owner / Co-Owner. <b>SCM Zona</b>: melihat semua menu seperti Owner (kecuali Pengaturan) &amp; bisa mencoba mengisi form seperti Warehouse, tapi setiap submit / simpan ditolak (<i>Not Authorized</i>). Untuk Co-Owner/Mandor/Operator/HSSE/Dispatcher, isi password orang tersebut (lama atau baru) agar akses publikasinya terkunci untuk dia.</div></div>' +
+      '<div class="small muted" style="margin-top:10px"><b>Owner Utama</b>: atur token GitHub &amp; pengguna. <b>Co-Owner</b>: upload data SAP, pilih versi data, kelola order/dokumen/foto/sinonim — publikasi memakai token Owner Utama. <b>Warehouse</b>: material, kontrak, Call Order, ajukan Pass Keluar, Register, Penerimaan Material &amp; Pengembalian/Penitipan Material (tanpa edit/hapus), Reservasi Armada. <b>Receiving</b>: seperti Warehouse + edit &amp; hapus Register, Penerimaan Material &amp; Pengembalian/Penitipan Material. <b>Mandor</b>: hanya Angkutan Berat — Reservasi &amp; Riwayat Armada (isi, edit &amp; master armada) + approve Checklist Inspection. <b>Operator</b> (pengemudi): hanya Angkutan Berat — mengisi Unit Inspection harian &amp; melihat Riwayat Armada. <b>Dispatcher</b> &amp; <b>HSSE</b>: membuat Checklist Perjalanan (tanda tangan pembuat) + Unit Inspection; approval Mandor / Owner / Co-Owner. <b>SCM Zona</b>: melihat semua menu seperti Owner (kecuali Pengaturan) &amp; bisa mencoba mengisi form seperti Warehouse, tapi setiap submit / simpan ditolak (<i>Not Authorized</i>). Untuk Co-Owner/Mandor/Operator/HSSE/Dispatcher, isi password orang tersebut (lama atau baru) agar akses publikasinya terkunci untuk dia.</div></div>' +
       '<div class="card card-pad" style="margin-top:16px"><h4 class="section-title">Koneksi GitHub</h4><p class="muted small" style="margin-top:0">Agar upload &amp; perubahan langsung tampil untuk semua pengguna.</p>' +
       (S.tokenBad ? '<div class="pending-banner card card-pad" style="display:block;margin:0 0 10px"><b style="color:var(--bad)">Token GitHub sudah tidak berlaku (kedaluwarsa/dicabut).</b><div class="small">Semua akun (Mandor, Operator, Warehouse, Receiving, Co-Owner) belum bisa menyimpan. Buat token baru dengan langkah di bawah, tempel, lalu klik <b>Simpan &amp; Tes</b>. Token baru otomatis dibagikan ke semua akun, jadi tidak perlu atur ulang password siapa pun. Saat membuat token, pilih <b>Expiration</b> yang panjang (mis. 1 tahun) agar tidak cepat habis.</div></div>' : '') +
       '<div class="toolbar" style="margin-bottom:10px"><span>Status:</span>' + (tok ? '<span class="badge ok">Terhubung ke ' + esc(ghRepo()) + '</span>' : '<span class="badge warn">Belum terhubung</span>') + '</div>' +
@@ -1941,7 +1947,7 @@
       '<label><div class="small muted" style="font-weight:700;margin-bottom:4px">Saran qty: cover berapa bulan?</div><input class="input" type="number" min="1" max="24" id="setCover" value="' + esc(st.coverMonths) + '"><div class="small muted" style="margin-top:4px">Saran = pemakaian/bulan (60% rata-rata 3 bln terakhir + 40% rata-rata 12 bln) × (cover + lead time) − stok ' + esc(homeName()) + '</div></label>' +
       '<label><div class="small muted" style="font-weight:700;margin-bottom:4px">Lead time RO (bulan)</div><input class="input" type="number" min="0" max="12" step="0.5" id="setLead" value="' + esc(st.leadMonths != null ? st.leadMonths : 1) + '"><div class="small muted" style="margin-top:4px">Perkiraan waktu dari Call RO sampai barang tiba di gudang</div></label>' +
       '<label><div class="small muted" style="font-weight:700;margin-bottom:4px">Tahun kolom "History"</div><select class="select" id="setHist"><option value="">Otomatis (tahun lalu)</option>' + years.map(function (y) { return '<option' + (+st.historyYear === y ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select></label></div></div>' +
-      (canReceiving() ? '<div class="card card-pad" style="margin-top:16px"><h4 class="section-title">History hapus data</h4><p class="muted small" style="margin-top:0">Catatan siapa yang menghapus data apa &amp; kapan — Register, Penerimaan Material, Pengembalian Material &amp; Penitipan DC, Pass Keluar, Reservasi Armada, Riwayat Order, Dokumen, Foto, Pengguna. Data yang diedit cukup ditandai "Last edit" di masing-masing tabel.</p><button class="btn sm primary" data-act="audit-open">Lihat history hapus</button></div>' : '') +
+      (canReceiving() ? '<div class="card card-pad" style="margin-top:16px"><h4 class="section-title">History hapus data</h4><p class="muted small" style="margin-top:0">Catatan siapa yang menghapus data apa &amp; kapan — Register, Penerimaan Material, Pengembalian &amp; Penitipan Material, Pass Keluar, Reservasi Armada, Riwayat Order, Dokumen, Foto, Pengguna. Data yang diedit cukup ditandai "Last edit" di masing-masing tabel.</p><button class="btn sm primary" data-act="audit-open">Lihat history hapus</button></div>' : '') +
       '<div class="toolbar" style="margin-top:16px"><button class="btn primary" data-act="save-settings">Simpan Pengaturan</button><button class="btn" data-act="reset-settings">Kembalikan default</button><span class="spacer"></span><button class="btn danger" data-act="wipe">' + ICON.trash + ' Kosongkan Call Order &amp; cache browser</button></div>';
     collapseSettings(view);
     if (isOwner() || canFleet()) passMod().fillSignCard();
@@ -2816,6 +2822,8 @@
 
   document.addEventListener('click', function (e) {
     var t = e.target;
+    var dsg = t.closest('[data-desc]');
+    if (dsg) { S.descMode = dsg.getAttribute('data-desc'); Store.save('descMode', S.descMode); document.querySelectorAll('[data-desc]').forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-desc') === S.descMode); }); renderResults(); return; }
     var chip = t.closest('[data-filter]');
     if (chip) { var k = chip.getAttribute('data-filter'); S.filters[k] = !S.filters[k]; chip.classList.toggle('on', S.filters[k]); S.limit = 60; renderResults(); return; }
     var oaf = t.closest('[data-oafilter]');

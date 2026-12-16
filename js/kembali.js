@@ -1,11 +1,11 @@
 /*
- * Pengembalian Material & Penitipan Material Direct Charge (DC).
+ * Pengembalian Material & Penitipan Material (Direct Charge / Stock).
  *
  * 1. BA Pengembalian Material — TKO B7-044/PHE52000/2022-S9 Rev.1 (Lampiran 4: Berita Acara Serah Terima &
  *    Point of Agreement + Daftar Material). Jenis: Ex Operation, Ex Project, Ex Drilling.
  *    Diisi Fungsi Warehouse → approval Gerald atau Seto → tanda tangan yang approve tertempel otomatis.
  *    GR Slip tidak dibuat (dari SAP).
- * 2. BA Penitipan Material Direct Charge — Memo VP SCM No. 2230/PHR17000/2025-S9.
+ * 2. BA Penitipan Material (pilih Material Direct Charge / Material Stock) — Memo VP SCM No. 2230/PHR17000/2025-S9.
  *    Dari User (Pihak Pertama) ke SCM Receiving (Pihak Kedua = Seto Agustian). Approval Seto (Owner Gerald juga bisa),
  *    tanda tangan yang tertempel selalu Seto (jobdesc Receiving). Memo 2230 otomatis dilampirkan di PDF.
  *    Masa penitipan maks. 3 bulan (+ perpanjangan 1 bulan) dipantau di Riwayat.
@@ -18,8 +18,12 @@
   var ST_CLS = { 'Menunggu Approval': 'warn', 'Disetujui': 'ok', 'Perlu Revisi': 'bad', 'Ditolak': 'bad', 'Dibatalkan': '' };
   var BLN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
   var HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-  var KIND = { ret: 'BA Pengembalian Material', dc: 'BA Penitipan Material Direct Charge' };
-  var KIND_SHORT = { ret: 'Pengembalian', dc: 'Penitipan DC' };
+  var KIND = { ret: 'BA Pengembalian Material', dc: 'BA Penitipan Material' };
+  var KIND_SHORT = { ret: 'Pengembalian', dc: 'Penitipan' };
+  // BA Penitipan Material: jenis material yang dititipkan (data lama tanpa pilihan = Direct Charge)
+  var TIPE_DC = ['Material Direct Charge', 'Material Stock'];
+  function tipeOf(r) { return (r && r.h && r.h.tipe) || TIPE_DC[0]; }
+  function isStockDc(r) { return tipeOf(r) === 'Material Stock'; }
   var TKO_RET = 'TKO No. B7-044/PHE52000/2022-S9 Rev.1';
   var MEMO_NO = '2230/PHR17000/2025-S9';
   var JENIS = ['Ex Operation', 'Ex Project', 'Ex Drilling'];
@@ -112,7 +116,7 @@
     // ---------- nomor dokumen ----------
     function docNoFor(kind, seq, h) {
       var d = utc(h.tgl) || new Date();
-      if (kind === 'dc') return pad4(seq) + '/BA-DC/' + pad(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear();
+      if (kind === 'dc') return pad4(seq) + (h.tipe === 'Material Stock' ? '/BA-STK/' : '/BA-DC/') + pad(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear();
       return 'BA-' + pad4(seq) + '/' + (h.kbo || 'KBO') + '/' + d.getUTCFullYear() + '-' + (h.kode || 'W101');
     }
 
@@ -135,7 +139,7 @@
     // ---------- draft (otomatis tersimpan per akun) ----------
     function newDraft(kind) {
       if (kind === 'dc') {
-        return { kind: 'dc', h: { tgl: today(), field: 'Rantau', wh: 'Warehouse Field Rantau', gudang: 'Gudang Rantau', bulan: 3, alasan: ALASAN_DC[0], p1name: '', p1jab: '', p1fungsi: '', memoUser: '', memoTgl: '' },
+        return { kind: 'dc', h: { tipe: TIPE_DC[0], tgl: today(), field: 'Rantau', wh: 'Warehouse Field Rantau', gudang: 'Gudang Rantau', bulan: 3, alasan: ALASAN_DC[0], p1name: '', p1jab: '', p1fungsi: '', memoUser: '', memoTgl: '' },
           items: [{ d: '', q: '', u: '', ket: '' }] };
       }
       return { kind: 'ret', h: { jenis: 'Ex Operation', tgl: today(), ap: 'PT. Pertamina EP Field Rantau', wh: 'Warehouse Field Rantau', kbo: 'KBO', kode: 'W101', fungsi: '', project: '', afe: '', afeSt: '',
@@ -307,6 +311,7 @@
       var h = d.h, due = h.dueManual && h.due ? h.due : addMonths(h.tgl, h.bulan || 3), rp = recvProfile();
       var memoF = R.memo.dc || (R.editId && (find(R.editId) || {}).memoFile) || null;
       return '<div class="card card-pad rcv-sec"><h4 class="section-title">A. Data Penitipan <span class="small muted">(Memo VP SCM No. ' + MEMO_NO + ')</span></h4><div class="rcv-grid">' +
+        fld('Jenis material *', sel('h.tipe', tipeOf(d), TIPE_DC, { rr: 1 })) +
         fld('Tanggal BA *', inp('h.tgl', h.tgl, { type: 'date', rr: 1 })) +
         fld('Field', inp('h.field', h.field, { ph: 'Rantau' })) +
         fld('Lokasi Warehouse', inp('h.wh', h.wh)) +
@@ -399,9 +404,9 @@
             lost = !ok;
           } else D.list.push(Object.assign({ id: id, status: ST.pending, createdBy: me(), createdById: S.user.id, createdAt: at }, body));
           return D;
-        }, (kind === 'dc' ? 'Penitipan DC' : 'Pengembalian material') + ': ' + (editId ? 'ubah ' : 'pengajuan ') + (kind === 'dc' ? body.h.p1name : body.h.jenis + ' ' + body.h.fungsi) + ' (' + me() + ')');
+        }, (kind === 'dc' ? 'Penitipan material' : 'Pengembalian material') + ': ' + (editId ? 'ubah ' : 'pengajuan ') + (kind === 'dc' ? body.h.p1name : body.h.jenis + ' ' + body.h.fungsi) + ' (' + me() + ')');
         if (nF && !lost) await ctx.pass().atomic(body.fotoFile.path, 'MW_KBF', 'Foto material — ' + id, function () { return fotos; }, 'Pengembalian/Penitipan: foto material ' + body.no.no + ' (' + me() + ')');
-        if (memo && !lost) await ctx.pass().atomic(body.memoFile.path, 'MW_KBF', 'Lampiran memo User — ' + id, function () { return memo; }, 'Penitipan DC: lampiran memo ' + body.no.no + ' (' + me() + ')');
+        if (memo && !lost) await ctx.pass().atomic(body.memoFile.path, 'MW_KBF', 'Lampiran memo User — ' + id, function () { return memo; }, 'Penitipan material: lampiran memo ' + body.no.no + ' (' + me() + ')');
         if (lost) toast('Data sudah dihapus orang lain — perubahan tidak tersimpan', true);
         else toast(editId ? (reapp ? 'Perubahan disimpan — menunggu approval ulang' : 'Perubahan disimpan') : 'Diajukan — menunggu approval ' + (kind === 'dc' ? 'Seto Agustian' : 'Gerald / Seto'));
         clearDraft(kind);
@@ -439,7 +444,7 @@
       var warn = all.filter(function (r) { var s = dcState(r); return s && (s.k === 'over' || s.k === 'soon'); });
       var mine = R.signs.users[S.user.id];
       v.innerHTML = (ctx.isOwner() && (!mine || !mine.img) ? '<div class="card card-pad remind-card">Lengkapi <b>nama lengkap, jabatan &amp; tanda tangan</b> Anda di <a href="#/pengaturan">Pengaturan → Tanda tangan &amp; profil penyetuju</a> agar tertempel otomatis saat approve.</div>' : '') +
-        (warn.length ? '<div class="card card-pad remind-card"><b>Penitipan Direct Charge perlu ditindaklanjuti:</b> ' + warn.map(function (r) { var s = dcState(r); return esc(r.no.no) + ' (' + esc(r.h.p1name || '') + ') — <span class="' + (s.k === 'over' ? 'txt-bad' : '') + '">' + esc(s.t) + '</span>'; }).join(' · ') +
+        (warn.length ? '<div class="card card-pad remind-card"><b>Penitipan material perlu ditindaklanjuti:</b> ' + warn.map(function (r) { var s = dcState(r); return esc(r.no.no) + ' (' + esc(r.h.p1name || '') + ') — <span class="' + (s.k === 'over' ? 'txt-bad' : '') + '">' + esc(s.t) + '</span>'; }).join(' · ') +
           '<div class="small muted" style="margin-top:4px">Sesuai Memo ' + MEMO_NO + ' butir 5–6: kirim notifikasi ke User untuk pengambilan / memo perpanjangan (maks. 1 bulan); lewat masa titip SCM Warehouse berhak mengembalikan material ke User.</div></div>' : '') +
         '<div class="card card-pad toolbar" style="margin-bottom:14px"><div class="chips">' + ['Semua', 'ret', 'dc'].map(function (k) {
           return '<button class="chip-toggle' + (R.kf === k ? ' on' : '') + '" data-ka="kf" data-v="' + k + '">' + (k === 'Semua' ? 'Semua dokumen' : esc(KIND_SHORT[k])) + ' <span class="chip-n">' + all.filter(function (r) { return k === 'Semua' || r.kind === k; }).length + '</span></button>';
@@ -451,7 +456,7 @@
           return '<button class="chip-toggle' + (R.filt === t ? ' on' : '') + '" data-ka="tab" data-v="' + esc(t) + '">' + esc(t) + ' <span class="chip-n">' + base.filter(function (r) { return inTab(r, t); }).length + '</span></button>';
         }).join('') + '<span class="small muted" style="margin-left:auto">Menampilkan <b>' + list.length + '</b> dari ' + all.length + ' dokumen</span></div></div>' +
         (list.length ? '<div class="table-wrap"><table class="grid rcv-table"><thead><tr><th>No. BA / Tanggal</th><th>Jenis</th><th>User / Fungsi</th><th>Material</th><th>Integrasi / Masa titip</th><th>Status</th><th></th></tr></thead><tbody>' + list.map(rowHtml).join('') + '</tbody></table></div>'
-          : '<div class="empty" style="padding:28px"><h3>Belum ada dokumen</h3><p>Buat BA di <a href="#/kembali">Pengembalian Material &amp; Penitipan DC</a> lalu ajukan untuk approval.</p></div>') + '</div>';
+          : '<div class="empty" style="padding:28px"><h3>Belum ada dokumen</h3><p>Buat BA di <a href="#/kembali">Pengembalian &amp; Penitipan Material</a> lalu ajukan untuk approval.</p></div>') + '</div>';
     }
     function rowHtml(r) {
       var t = totals(r), first = t.rows[0] || {}, acts = [], s = dcState(r);
@@ -470,7 +475,7 @@
         : '<div class="small">' + esc(r.h.statMat || '') + ' · ' + esc(r.h.integ || '') + '</div>' + (t.val ? '<div class="small muted">Rp ' + idr(t.val) + '</div>' : '');
       var signedBy = r.approvedBy ? 'Approve: ' + r.approvedBy + (r.kind === 'dc' ? ' · TTD ' + ((profile(recvUid()) || {}).name || 'Receiving') : '') : '';
       return '<tr><td><b class="mono">' + esc((r.no && r.no.no) || '—') + '</b><div class="small">' + esc(dot(r.h.tgl)) + '</div></td>' +
-        '<td><span class="badge ' + (r.kind === 'dc' ? 'bau' : 'ro') + '">' + esc(KIND_SHORT[r.kind]) + '</span>' + (r.kind === 'ret' ? '<div class="small muted">' + esc(r.h.jenis) + (r.h.project ? ' · ' + esc(r.h.project) : '') + '</div>' : '') + '</td>' +
+        '<td><span class="badge ' + (r.kind === 'dc' ? 'bau' : 'ro') + '">' + esc(KIND_SHORT[r.kind]) + '</span>' + (r.kind === 'ret' ? '<div class="small muted">' + esc(r.h.jenis) + (r.h.project ? ' · ' + esc(r.h.project) : '') + '</div>' : '<div class="small muted">' + esc(tipeOf(r)) + '</div>') + '</td>' +
         '<td>' + who + '</td><td><b>' + t.n + '</b> item<div class="small muted">' + esc(qty(first.q) + ' ' + (first.u || '') + ' ' + (first.d || '')) + (t.n > 1 ? ' …' : '') + '</div></td><td>' + mid + '</td>' +
         '<td>' + badge(r.status) + (r.status === ST.rev ? '<div class="small txt-bad">Revisi: ' + esc(r.revBy || '') + (r.revNote ? ' — ' + esc(r.revNote) : '') + '</div>' : '') +
         (r.status === ST.pending && r.reapprove ? '<div><span class="badge warn">Diedit — perlu approve ulang</span></div>' : '') +
@@ -492,7 +497,7 @@
       var t = totals(r);
       drawerOpen('<div class="drawer-head"><div style="flex:1"><div class="mono muted">Approval ' + esc(KIND[r.kind]) + '</div><h2>' + esc((r.no && r.no.no) || '') + '</h2></div><button class="icon-btn" data-act="close-drawer">✕</button></div><div class="drawer-body">' +
         '<div class="kv">' + (r.kind === 'dc'
-          ? '<div><span>Pihak Pertama</span><b>' + esc(r.h.p1name) + '</b></div><div><span>Jabatan</span><b>' + esc(r.h.p1jab) + '</b></div><div><span>Tanggal BA</span><b>' + esc(dot(r.h.tgl)) + '</b></div><div><span>Jatuh tempo</span><b>' + esc(dot(dueOf(r))) + '</b></div><div><span>Memo User</span><b>' + esc(r.h.memoUser || '—') + '</b></div>'
+          ? '<div><span>Jenis material</span><b>' + esc(tipeOf(r)) + '</b></div><div><span>Pihak Pertama</span><b>' + esc(r.h.p1name) + '</b></div><div><span>Jabatan</span><b>' + esc(r.h.p1jab) + '</b></div><div><span>Tanggal BA</span><b>' + esc(dot(r.h.tgl)) + '</b></div><div><span>Jatuh tempo</span><b>' + esc(dot(dueOf(r))) + '</b></div><div><span>Memo User</span><b>' + esc(r.h.memoUser || '—') + '</b></div>'
           : '<div><span>Jenis</span><b>' + esc(r.h.jenis) + '</b></div><div><span>Fungsi User</span><b>' + esc(r.h.fungsi) + '</b></div><div><span>Tanggal BA</span><b>' + esc(dot(r.h.tgl)) + '</b></div><div><span>Status / Integrasi</span><b>' + esc(r.h.statMat + ' · ' + r.h.integ) + '</b></div>' + (r.h.project ? '<div><span>Project / AFE</span><b>' + esc(r.h.project + ' / ' + r.h.afe) + '</b></div>' : '')) +
         '<div><span>Diajukan</span><b>' + esc(r.createdBy) + '</b></div></div>' +
         '<table class="grid"><thead><tr><th>No</th><th>Deskripsi</th><th class="num">Qty</th><th>' + (r.kind === 'dc' ? 'Keterangan' : 'Kondisi') + '</th></tr></thead><tbody>' +
@@ -514,7 +519,7 @@
             return Object.assign({}, x, { status: ST.ok, approvedBy: me(), approvedById: uid, approvedAt: at, signerUid: signer.uid, signed: sg, reapprove: false });
           });
           return D;
-        }, (r.kind === 'dc' ? 'Penitipan DC' : 'Pengembalian material') + ': approve ' + ((r.no && r.no.no) || id) + ' (' + me() + ')');
+        }, (r.kind === 'dc' ? 'Penitipan material' : 'Pengembalian material') + ': approve ' + ((r.no && r.no.no) || id) + ' (' + me() + ')');
         ctx.closeDrawer(); toast('Disetujui — ' + ((r.no && r.no.no) || ''));
         openExport(id);
       } catch (e) { toast('Gagal approve: ' + e.message, true); }
@@ -550,7 +555,7 @@
       if (!memo.trim()) { toast('Isi nomor memo perpanjangan', true); return; }
       var until = addMonths(utc(dueOf(r)) ? ymd(new Date(utc(dueOf(r)).getTime() + 864e5)) : today(), 1);
       update(id, function (x) { return Object.assign({}, x, { ext: { at: new Date().toISOString(), by: me(), memo: memo.trim(), from: dueOf(x), until: until } }); },
-        'Penitipan DC: perpanjang ' + r.no.no + ' s/d ' + until + ' (' + me() + ')', 'Diperpanjang s/d ' + dot(until));
+        'Penitipan material: perpanjang ' + r.no.no + ' s/d ' + until + ' (' + me() + ')', 'Diperpanjang s/d ' + dot(until));
     }
     function markDone(id) {
       var r = find(id); if (!r) return;
@@ -559,7 +564,7 @@
       if (!utc(tgl)) { toast('Format tanggal YYYY-MM-DD', true); return; }
       var note = prompt('Catatan (opsional, mis. No. Pass Keluar / penerima):', '') || '';
       update(id, function (x) { return Object.assign({}, x, { done: { tgl: tgl, note: note, by: me(), at: new Date().toISOString() } }); },
-        'Penitipan DC: selesai ' + r.no.no + ' (' + me() + ')', 'Penitipan ditandai selesai');
+        'Penitipan material: selesai ' + r.no.no + ' (' + me() + ')', 'Penitipan ditandai selesai');
     }
     async function remove(r) {
       if (!canRcv() || !confirm('Hapus permanen ' + KIND[r.kind] + ' ' + ((r.no && r.no.no) || '') + '?')) return;
@@ -567,7 +572,7 @@
       try {
         await save(function (D) { D.list = D.list.filter(function (x) { return x.id !== r.id; }); return D; }, 'Pengembalian/Penitipan: hapus ' + ((r.no && r.no.no) || r.id) + ' (' + me() + ')');
         toast('Dihapus');
-        if (ctx.audit) ctx.audit('Pengembalian Material & Penitipan DC', KIND_SHORT[r.kind] + ' ' + ((r.no && r.no.no) || 'Draft') + ' · ' + (r.h.fungsi || r.h.p1name || '') + ' · ' + r.status, r);
+        if (ctx.audit) ctx.audit('Pengembalian & Penitipan Material', KIND_SHORT[r.kind] + ' ' + ((r.no && r.no.no) || 'Draft') + ' · ' + (r.h.fungsi || r.h.p1name || '') + ' · ' + r.status, r);
       } catch (e) { toast('Gagal menghapus: ' + e.message, true); }
       finally { loading(false); renderHistory(); }
     }
@@ -840,12 +845,14 @@
       }
     }
 
-    // ---------- PDF: BA Penitipan Material Direct Charge ----------
+    // ---------- PDF: BA Penitipan Material (Direct Charge / Stock) ----------
     function pdfDc(K, r) {
       var h = r.h, doc = K.doc, no = (r.no && r.no.no) || docNoFor('dc', num(h.seq) || 1, h), rp = recvProfile() || { name: 'Seto Agustian', jab: 'Officer SCM Support & Receiving Rantau' };
       var dt = utc(h.tgl), F = h.field || 'Rantau';
       K.newPage('portrait'); K.y = 92;
+      var stk = isStockDc(r), jm = stk ? 'Stock' : 'Direct Charge';
       K.center('BERITA ACARA PENITIPAN MATERIAL', 13, 'bold', { after: 0 });
+      K.center(stk ? '(MATERIAL STOCK)' : '(MATERIAL DIRECT CHARGE)', 10.5, 'bold', { after: 0 });
       K.center('No. ' + no, 10, 'normal', { after: 14 });
       K.rich('Dilakukan serah terima Aset/Material yang dituangkan di dalam Berita Acara Serah Penitipan Material (selanjutnya disebut "Berita Acara") berikut yang dibuat pada hari **' + hari(h.tgl) + ', tanggal ' + (dt ? dt.getUTCDate() : '…') + ', Bulan ' + (dt ? BLN[dt.getUTCMonth()] : '…') + ', Tahun ' + (dt ? dt.getUTCFullYear() : '…') + '** di **' + (h.wh || 'Warehouse Field ' + F) + '** oleh dan antara:', { after: 4 });
       var party = function (nm, jb) {
@@ -868,10 +875,11 @@
       K.rich('**PIHAK PERTAMA menyatakan bahwa :**', { after: 2 });
       var due = dueOf(Object.assign({}, r, { ext: null }));
       var pts = [
-        'Status Material tersebut **Bukan Stock** dan **Bukan Ex Stock** sehingga pencatatan tidak diperlukan di SCM ' + F + '.',
+        stk ? 'Status Material tersebut adalah **Material Stock** dan tetap tercatat sebagai persediaan sesuai data SAP SCM ' + F + '.'
+          : 'Status Material tersebut **Bukan Stock** dan **Bukan Ex Stock** sehingga pencatatan tidak diperlukan di SCM ' + F + '.',
         'Bersedia memindahkan material tersebut keluar gudang penyimpanan SCM ' + F + ' apabila diminta dalam hal diadakan Audit, arahan manajemen, dan/atau okupansi gudang meningkat.',
         'Sesuai Memo VP SCM No.' + MEMO_NO + ' terkait Ketentuan Penyimpanan Sementara Material Direct Charge di Warehouse (Lampiran 1)' + (h.memoUser ? ' dan Memo Permohonan Penitipan No. ' + h.memoUser + (h.memoTgl ? ' tanggal ' + longDate(h.memoTgl) : '') + (r.memoFile ? ' (Lampiran 2)' : '') : '') + '.',
-        'Penitipan material memiliki durasi maksimum penitipan material Direct Charge di warehouse selama **' + (h.bulan || 3) + ' Bulan jatuh pada tanggal ' + longDate(due) + '**, dan apabila dibutuhkan perpanjangan maka diperbolehkan selama **1 Bulan setelahnya**.'];
+        'Penitipan material memiliki durasi maksimum penitipan material ' + jm + ' di warehouse selama **' + (h.bulan || 3) + ' Bulan jatuh pada tanggal ' + longDate(due) + '**, dan apabila dibutuhkan perpanjangan maka diperbolehkan selama **1 Bulan setelahnya**.'];
       if (r.ext) pts.push('Perpanjangan penitipan selama 1 (satu) bulan s/d **' + longDate(r.ext.until) + '** berdasarkan Memo Perpanjangan No. ' + r.ext.memo + '.');
       pts.forEach(function (p, i) { K.rich(p, { indent: 18, label: (i + 1) + '.', after: 2 }); });
       K.y += 12;
@@ -927,7 +935,7 @@
       }
       return { bytes: await out.save(), warn: warn };
     }
-    function fileBase(r) { return (r.kind === 'dc' ? 'BA_Penitipan_DC_' : 'BA_Pengembalian_') + String((r.no && r.no.no) || 'DRAFT').replace(/[\/\\\s]+/g, '_'); }
+    function fileBase(r) { return (r.kind === 'dc' ? (isStockDc(r) ? 'BA_Penitipan_Stock_' : 'BA_Penitipan_DC_') : 'BA_Pengembalian_') + String((r.no && r.no.no) || 'DRAFT').replace(/[\/\\\s]+/g, '_'); }
     function saveBlob(blob, name) {
       var url = URL.createObjectURL(blob), a = document.createElement('a');
       a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
@@ -996,16 +1004,16 @@
         sheetTable(ws, 3, c1, list.filter(function (r) { return r.kind === 'ret'; }).map(function (r, i) {
           var t = totals(r); return [i + 1, (r.no && r.no.no) || '', dv(r.h.tgl), r.h.jenis, r.h.fungsi || '', [r.h.project, r.h.afe].filter(Boolean).join(' / '), r.h.statMat, r.h.integ, t.n, t.val, r.status, r.approvedBy || ''];
         }));
-        var ws2 = wb.addWorksheet('Penitipan DC', { views: [{ state: 'frozen', ySplit: 3 }] });
-        var c2 = [['No.', 5], ['No. BA', 22], ['Tanggal BA', 12, 'dd.mm.yyyy'], ['Pihak Pertama (User)', 26], ['Jabatan', 32], ['Material', 48], ['Memo User', 22], ['Jatuh tempo', 12, 'dd.mm.yyyy'], ['Perpanjangan', 20], ['Status', 16], ['Masa titip', 24], ['Diambil', 12, 'dd.mm.yyyy']];
+        var ws2 = wb.addWorksheet('Penitipan Material', { views: [{ state: 'frozen', ySplit: 3 }] });
+        var c2 = [['No.', 5], ['No. BA', 22], ['Tanggal BA', 12, 'dd.mm.yyyy'], ['Jenis material', 22], ['Pihak Pertama (User)', 26], ['Jabatan', 32], ['Material', 48], ['Memo User', 22], ['Jatuh tempo', 12, 'dd.mm.yyyy'], ['Perpanjangan', 20], ['Status', 16], ['Masa titip', 24], ['Diambil', 12, 'dd.mm.yyyy']];
         ws2.columns = c2.map(function (c) { return { width: c[1] }; });
-        ws2.getCell(1, 1).value = 'Rekap BA Penitipan Material Direct Charge (Memo VP SCM ' + MEMO_NO + ')'; ws2.getCell(1, 1).font = { name: 'Arial', size: 14, bold: true };
+        ws2.getCell(1, 1).value = 'Rekap BA Penitipan Material — Direct Charge / Stock (Memo VP SCM ' + MEMO_NO + ')'; ws2.getCell(1, 1).font = { name: 'Arial', size: 14, bold: true };
         sheetTable(ws2, 3, c2, list.filter(function (r) { return r.kind === 'dc'; }).map(function (r, i) {
           var s = dcState(r);
-          return [i + 1, (r.no && r.no.no) || '', dv(r.h.tgl), r.h.p1name || '', r.h.p1jab || '', totals(r).rows.map(function (x) { return x.d + ' — ' + qty(x.q) + ' ' + (x.u || ''); }).join('\n'), r.h.memoUser || '', dv(dueOf(r)), r.ext ? 's/d ' + dot(r.ext.until) + ' (' + r.ext.memo + ')' : '', r.status, s ? s.t : '', r.done ? dv(r.done.tgl) : ''];
+          return [i + 1, (r.no && r.no.no) || '', dv(r.h.tgl), tipeOf(r), r.h.p1name || '', r.h.p1jab || '', totals(r).rows.map(function (x) { return x.d + ' — ' + qty(x.q) + ' ' + (x.u || ''); }).join('\n'), r.h.memoUser || '', dv(dueOf(r)), r.ext ? 's/d ' + dot(r.ext.until) + ' (' + r.ext.memo + ')' : '', r.status, s ? s.t : '', r.done ? dv(r.done.tgl) : ''];
         }));
         var buf = await wb.xlsx.writeBuffer();
-        saveBlob(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'REKAP_PENGEMBALIAN_PENITIPAN_DC.xlsx');
+        saveBlob(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'REKAP_PENGEMBALIAN_PENITIPAN_MATERIAL.xlsx');
       } catch (e) { toast('Gagal membuat rekap: ' + e.message, true); }
       finally { loading(false); }
     }

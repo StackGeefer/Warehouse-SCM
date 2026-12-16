@@ -1450,3 +1450,8 @@ tr.pca-empty.we td { background: var(--surface-2); color: var(--muted); }
 .pca-heat th, .pca-heat td.pca-cell { text-align: center; min-width: 34px; padding: 6px 4px; }
 .pca-heat td.pca-cell { font-size: 12px; font-weight: 700; }
 .pca-heat td.pca-cell.hi { color: #fff; }
+
+/* Cari Material: pilihan Desc baru / Desc lama */
+.seg-desc { display: inline-flex; gap: 0; }
+.seg-desc .chip-toggle:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.seg-desc .chip-toggle:last-child { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; }
