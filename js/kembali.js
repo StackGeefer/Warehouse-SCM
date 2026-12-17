@@ -6,8 +6,8 @@
  *    Diisi Fungsi Warehouse → approval Gerald atau Seto → tanda tangan yang approve tertempel otomatis.
  *    GR Slip tidak dibuat (dari SAP).
  * 2. BA Penitipan Material (pilih Material Direct Charge / Material Stock) — Memo VP SCM No. 2230/PHR17000/2025-S9.
- *    Dari User (Pihak Pertama) ke SCM Receiving (Pihak Kedua = Seto Agustian). Approval Seto (Owner Gerald juga bisa),
- *    tanda tangan yang tertempel selalu Seto (jobdesc Receiving). Memo 2230 otomatis dilampirkan di PDF.
+ *    Dari User (Pihak Pertama) ke SCM (Pihak Kedua). Approval Seto Agustian atau Owner Utama (Gerald);
+ *    Pihak Kedua & tanda tangan yang tertempel = yang approve. Memo 2230 otomatis dilampirkan di PDF.
  *    Masa penitipan maks. 3 bulan (+ perpanjangan 1 bulan) dipantau di Riwayat.
  *
  * Data: data/kembali.js (terenkripsi): { seq: {ret, dc}, list } · lampiran memo User: data/kembali/<id>-memo.js
@@ -77,6 +77,8 @@
     function setPath(o, p, v) { var ks = p.split('.'), last = ks.pop(); ks.reduce(function (a, k) { if (a[k] == null) a[k] = /^\d+$/.test(k) ? [] : {}; return a[k]; }, o)[last] = v; }
     function badge(st) { return '<span class="badge ' + (ST_CLS[st] || '') + '">' + esc(st) + '</span>'; }
     function canRcv() { return !!(S.user && ctx.canReceiving && ctx.canReceiving()); }
+    // Edit: Owner / Co-Owner, Receiving & Warehouse — edit oleh Warehouse / Receiving masuk approval ulang
+    function canEditRec() { return canRcv() || !!(S.user && S.user.role === 'viewer'); }
     function titleCase(s) { return String(s || '').toLowerCase().replace(/\b\w/g, function (c) { return c.toUpperCase(); }); }
 
     // ---------- data ----------
@@ -256,7 +258,7 @@
       var prof = !profiles().length ? '<div class="card card-pad remind-card">Belum ada profil penandatangan. Owner / Co-Owner atur di <a href="#/pengaturan">Pengaturan → Tanda tangan &amp; profil penyetuju</a>.</div>' : '';
       v.innerHTML = head + editHtml + prof + '<form id="kbForm" autocomplete="off" onsubmit="return false">' + (R.kind === 'dc' ? formDc(d) : formRet(d)) +
         '<div class="card card-pad toolbar rcv-actions"><button class="btn" data-ka="reset">Kosongkan form</button><span class="small muted rcv-saved" id="kbSaved">' + savedHtml() + '</span><span class="spacer"></span>' +
-        '<button class="btn" data-ka="preview">Preview PDF</button><button class="btn primary" data-ka="submit">' + (edit ? 'Simpan perubahan' : R.kind === 'dc' ? 'Ajukan (Approval Seto Agustian)' : 'Ajukan (Approval Gerald / Seto)') + '</button></div></form>' +
+        '<button class="btn" data-ka="preview">Preview PDF</button><button class="btn primary" data-ka="submit">' + (edit ? 'Simpan perubahan' : R.kind === 'dc' ? 'Ajukan (Approval Seto / Gerald)' : 'Ajukan (Approval Gerald / Seto)') + '</button></div></form>' +
         '<datalist id="kbUom">' + UOMS.map(function (u) { return '<option value="' + u + '">'; }).join('') + '</datalist>';
     }
     function noLine(d) {
@@ -329,7 +331,7 @@
         fld('PIHAK PERTAMA (User) — Nama *', inp('h.p1name', h.p1name, { ph: 'mis. Juinaldo Romero Rianggana' })) +
         fld('Jabatan *', inp('h.p1jab', h.p1jab, { ph: 'mis. Pjs. Ast Manager Well Service Field Rantau' })) +
         fld('Fungsi', inp('h.p1fungsi', h.p1fungsi, { ph: 'mis. Well Service' })) +
-        fld('PIHAK KEDUA (SCM Receiving)', '<div class="rcv-auto">' + (rp ? esc(rp.name) + ' — ' + esc(rp.jab) : '<span class="txt-bad">Profil Receiving belum diatur di Pengaturan</span>') + ' <span class="small muted">(otomatis)</span></div>', 'wide') +
+        fld('PIHAK KEDUA (SCM)', '<div class="rcv-auto">' + (rp ? esc(rp.name) + ' — ' + esc(rp.jab) : '<span class="txt-bad">Profil Receiving belum diatur di Pengaturan</span>') + ' <span class="small muted">(otomatis — mengikuti yang approve: Seto Agustian atau Gerald)</span></div>', 'wide') +
         '</div></div>' +
         '<div class="card card-pad rcv-sec"><h4 class="section-title">C. Material yang Dititipkan <span class="small muted">(' + d.items.length + ' baris)</span></h4>' +
         '<div class="table-wrap"><table class="grid rcv-items"><thead><tr><th>No</th><th>Deskripsi *</th><th>Qty *</th><th>UOM *</th><th>Keterangan (No. PO / SPK, item)</th><th></th></tr></thead><tbody>' +
@@ -396,7 +398,7 @@
               if (x.status !== ST.pending && (x.status !== ST.ok || !ctx.isOwner())) {
                 reapp = true;
                 nx.status = ST.pending; nx.signed = {}; nx.reapprove = true; nx.reapproveFrom = x.status;
-                delete nx.approvedBy; delete nx.approvedById; delete nx.approvedAt; delete nx.rejectBy; delete nx.rejectNote;
+                delete nx.approvedBy; delete nx.approvedById; delete nx.approvedAt; delete nx.signerUid; delete nx.rejectBy; delete nx.rejectNote;
                 if (x.status === ST.rev) nx.revFixedBy = me();
               }
               return nx;
@@ -408,7 +410,7 @@
         if (nF && !lost) await ctx.pass().atomic(body.fotoFile.path, 'MW_KBF', 'Foto material — ' + id, function () { return fotos; }, 'Pengembalian/Penitipan: foto material ' + body.no.no + ' (' + me() + ')');
         if (memo && !lost) await ctx.pass().atomic(body.memoFile.path, 'MW_KBF', 'Lampiran memo User — ' + id, function () { return memo; }, 'Penitipan material: lampiran memo ' + body.no.no + ' (' + me() + ')');
         if (lost) toast('Data sudah dihapus orang lain — perubahan tidak tersimpan', true);
-        else toast(editId ? (reapp ? 'Perubahan disimpan — menunggu approval ulang' : 'Perubahan disimpan') : 'Diajukan — menunggu approval ' + (kind === 'dc' ? 'Seto Agustian' : 'Gerald / Seto'));
+        else toast(editId ? (reapp ? 'Perubahan disimpan — menunggu approval ulang' : 'Perubahan disimpan') : 'Diajukan — menunggu approval ' + (kind === 'dc' ? 'Seto Agustian / Gerald' : 'Gerald / Seto'));
         clearDraft(kind);
         location.hash = '#/kembali-riwayat';
       } catch (e) { toast(dupNo ? 'Nomor ' + dupNo + ' sudah dipakai — ganti No. urut' : 'Gagal menyimpan: ' + e.message, true); }
@@ -462,7 +464,7 @@
       var t = totals(r), first = t.rows[0] || {}, acts = [], s = dcState(r);
       acts.push('<button class="btn sm" data-ka="export" data-id="' + esc(r.id) + '">' + (r.status === ST.ok ? 'Export' : 'Preview') + '</button>');
       if (r.status === ST.pending && canApproveRec(r)) acts.unshift('<button class="btn sm primary" data-ka="approve" data-id="' + esc(r.id) + '">Approve</button><button class="btn sm" data-ka="reject" data-id="' + esc(r.id) + '">Tolak</button>');
-      if (canRcv()) acts.push('<button class="btn sm" data-ka="edit" data-id="' + esc(r.id) + '">Edit</button>');
+      if (canEditRec()) acts.push('<button class="btn sm" data-ka="edit" data-id="' + esc(r.id) + '"' + (!ctx.isOwner() && r.status !== ST.pending ? ' title="Setelah disimpan, dokumen masuk approval ulang"' : '') + '>Edit</button>');
       if (r.status === ST.pending && (r.createdById === S.user.id || canRcv())) acts.push('<button class="btn sm" data-ka="cancel" data-id="' + esc(r.id) + '">Batalkan</button>');
       if (s && s.k !== 'done' && canRcv()) {
         if (!r.ext) acts.push('<button class="btn sm" data-ka="extend" data-id="' + esc(r.id) + '" title="Perpanjangan maks. 1 bulan dengan memo perpanjangan User">Perpanjang 1 bulan</button>');
@@ -473,13 +475,13 @@
       var who = r.kind === 'dc' ? '<b>' + esc(r.h.p1name || '') + '</b><div class="small muted">' + esc(r.h.p1jab || '') + '</div>' : '<b>' + esc(r.h.fungsi || '') + '</b><div class="small muted">' + esc((r.sign && r.sign.user || []).map(function (p) { return p.name; }).join(', ')) + '</div>';
       var mid = r.kind === 'dc' ? '<div class="small">s/d <b>' + esc(dot(dueOf(r))) + '</b>' + (r.ext ? ' <span class="badge">diperpanjang</span>' : '') + '</div>' + (s ? '<span class="badge ' + s.cls + '">' + esc(s.t) + '</span>' : '<span class="small muted">' + esc((r.h.bulan || 3) + ' bulan') + '</span>')
         : '<div class="small">' + esc(r.h.statMat || '') + ' · ' + esc(r.h.integ || '') + '</div>' + (t.val ? '<div class="small muted">Rp ' + idr(t.val) + '</div>' : '');
-      var signedBy = r.approvedBy ? 'Approve: ' + r.approvedBy + (r.kind === 'dc' ? ' · TTD ' + ((profile(recvUid()) || {}).name || 'Receiving') : '') : '';
+      var signedBy = r.approvedBy ? 'Approve: ' + r.approvedBy + (r.kind === 'dc' && r.signerUid ? ' · TTD ' + ((profile(r.signerUid) || {}).name || r.approvedBy) : '') : '';
       return '<tr><td><b class="mono">' + esc((r.no && r.no.no) || '—') + '</b><div class="small">' + esc(dot(r.h.tgl)) + '</div></td>' +
         '<td><span class="badge ' + (r.kind === 'dc' ? 'bau' : 'ro') + '">' + esc(KIND_SHORT[r.kind]) + '</span>' + (r.kind === 'ret' ? '<div class="small muted">' + esc(r.h.jenis) + (r.h.project ? ' · ' + esc(r.h.project) : '') + '</div>' : '<div class="small muted">' + esc(tipeOf(r)) + '</div>') + '</td>' +
         '<td>' + who + '</td><td><b>' + t.n + '</b> item<div class="small muted">' + esc(qty(first.q) + ' ' + (first.u || '') + ' ' + (first.d || '')) + (t.n > 1 ? ' …' : '') + '</div></td><td>' + mid + '</td>' +
         '<td>' + badge(r.status) + (r.status === ST.rev ? '<div class="small txt-bad">Revisi: ' + esc(r.revBy || '') + (r.revNote ? ' — ' + esc(r.revNote) : '') + '</div>' : '') +
         (r.status === ST.pending && r.reapprove ? '<div><span class="badge warn">Diedit — perlu approve ulang</span></div>' : '') +
-        (r.status === ST.pending ? '<div class="small muted">Approval: ' + (r.kind === 'dc' ? 'Seto Agustian / Owner' : 'Gerald / Seto') + '</div>' : '') +
+        (r.status === ST.pending ? '<div class="small muted">Approval: ' + (r.kind === 'dc' ? 'Seto Agustian / Gerald' : 'Gerald / Seto') + '</div>' : '') +
         (r.updatedBy ? '<div class="small muted">Last edit: ' + esc(r.updatedBy) + ' · ' + esc(fmtTime(r.updatedAt)) + '</div>' : '') +
         '<div class="small muted">' + esc(r.status === ST.ok ? signedBy : r.status === ST.no ? (r.rejectBy || '') + (r.rejectNote ? ': ' + r.rejectNote : '') : 'oleh ' + (r.createdBy || '') + ' · ' + fmtTime(r.createdAt)) + '</div>' +
         (r.done ? '<div class="small muted">Diambil ' + esc(dot(r.done.tgl)) + (r.done.note ? ' — ' + esc(r.done.note) : '') + ' (' + esc(r.done.by) + ')</div>' : '') + '</td>' +
@@ -488,12 +490,15 @@
 
     // ---------- approve / status ----------
     function drawerOpen(html) { var d = $('#drawer'); d.innerHTML = html; d.classList.add('open'); d.setAttribute('aria-hidden', 'false'); $('#scrim').classList.add('open'); }
-    function signerFor(r) { return r.kind === 'dc' ? profile(recvUid()) : profile(S.user.id); }
+    // tanda tangan yang tertempel = akun yang approve (Gerald -> Gerald, Seto -> Seto)
+    function signerFor(r) { return profile(S.user.id); }
+    // Pihak Kedua BA Penitipan: yang approve (sesudah approve), sebelum itu default SCM Receiving (Seto)
+    function dcParty(r) { return (r && r.signerUid && profile(r.signerUid)) || recvProfile(); }
     function openApprove(id) {
       var r = find(id);
       if (!r || !canApproveRec(r)) return;
       var sg = signerFor(r);
-      if (!sg || !sg.img) { toast(r.kind === 'dc' ? 'Tanda tangan Seto Agustian (Receiving) belum diatur di Pengaturan' : 'Atur tanda tangan & profil Anda dulu di Pengaturan', true); if (!(r.kind === 'dc')) location.hash = '#/pengaturan'; return; }
+      if (!sg || !sg.img) { toast('Atur tanda tangan & profil Anda dulu di Pengaturan', true); location.hash = '#/pengaturan'; return; }
       var t = totals(r);
       drawerOpen('<div class="drawer-head"><div style="flex:1"><div class="mono muted">Approval ' + esc(KIND[r.kind]) + '</div><h2>' + esc((r.no && r.no.no) || '') + '</h2></div><button class="icon-btn" data-act="close-drawer">✕</button></div><div class="drawer-body">' +
         '<div class="kv">' + (r.kind === 'dc'
@@ -502,7 +507,7 @@
         '<div><span>Diajukan</span><b>' + esc(r.createdBy) + '</b></div></div>' +
         '<table class="grid"><thead><tr><th>No</th><th>Deskripsi</th><th class="num">Qty</th><th>' + (r.kind === 'dc' ? 'Keterangan' : 'Kondisi') + '</th></tr></thead><tbody>' +
         t.rows.map(function (x, i) { return '<tr><td>' + (i + 1) + '</td><td>' + esc((x.m ? x.m + ' · ' : '') + x.d) + '</td><td class="num">' + qty(x.q) + ' ' + esc(x.u || '') + '</td><td>' + esc(r.kind === 'dc' ? x.ket || '' : x.kond || '') + '</td></tr>'; }).join('') + '</tbody></table>' +
-        '<div class="sign-preview"><div class="small muted">' + (r.kind === 'dc' ? 'Tanda tangan yang tertempel di <b>Pihak Kedua</b> (fungsi Receiving):' : 'Tanda tangan Anda tertempel di <b>Tim Warehouse Operation &amp; Material Management</b>:') + '</div><img src="' + sg.img + '" alt="Tanda tangan"><b>' + esc(sg.name) + '</b><div class="small muted">' + esc(sg.jab || '') + '</div></div>' +
+        '<div class="sign-preview"><div class="small muted">' + (r.kind === 'dc' ? 'Tanda tangan Anda (' + esc(sg.name) + ' — ' + esc(sg.jab) + ') tertempel sebagai <b>Pihak Kedua</b>:' : 'Tanda tangan Anda tertempel di <b>Tim Warehouse Operation &amp; Material Management</b>:') + '</div><img src="' + sg.img + '" alt="Tanda tangan"><b>' + esc(sg.name) + '</b><div class="small muted">' + esc(sg.jab || '') + '</div></div>' +
         '<div class="toolbar"><button class="btn primary" data-ka="approve-do" data-id="' + esc(r.id) + '">Approve &amp; tempel tanda tangan</button><button class="btn" data-ka="export" data-id="' + esc(r.id) + '">Preview</button></div></div>');
     }
     async function approve(id) {
@@ -577,7 +582,7 @@
       finally { loading(false); renderHistory(); }
     }
     function startEdit(id) {
-      var r = find(id); if (!r || !canRcv()) return;
+      var r = find(id); if (!r || !canEditRec()) return;
       var d = newDraft(r.kind);
       ['h', 'items', 'docs', 'sign'].forEach(function (k) { if (r[k]) d[k] = clone(r[k]); });
       if (r.no && r.no.seq) { d.h.seq = r.no.seq; d.h.seqManual = true; }
@@ -847,7 +852,7 @@
 
     // ---------- PDF: BA Penitipan Material (Direct Charge / Stock) ----------
     function pdfDc(K, r) {
-      var h = r.h, doc = K.doc, no = (r.no && r.no.no) || docNoFor('dc', num(h.seq) || 1, h), rp = recvProfile() || { name: 'Seto Agustian', jab: 'Officer SCM Support & Receiving Rantau' };
+      var h = r.h, doc = K.doc, no = (r.no && r.no.no) || docNoFor('dc', num(h.seq) || 1, h), rp = dcParty(r) || { name: 'Seto Agustian', jab: 'Officer SCM Support & Receiving Rantau' };
       var dt = utc(h.tgl), F = h.field || 'Rantau';
       K.newPage('portrait'); K.y = 92;
       var stk = isStockDc(r), jm = stk ? 'Stock' : 'Direct Charge';
@@ -1129,7 +1134,7 @@
       else if (act === 'extend') extend(id);
       else if (act === 'done') markDone(id);
       else if (act === 'delete') { var rd = find(id); if (rd) remove(rd); }
-      else if (act === 'edit' && canRcv()) startEdit(id);
+      else if (act === 'edit' && canEditRec()) startEdit(id);
       else if (act === 'export') openExport(id);
       else if (act === 'pdf' || act === 'xlsx') {
         var r = id === 'draft' ? R.previewRec : find(id);
