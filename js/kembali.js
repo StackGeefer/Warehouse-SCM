@@ -334,13 +334,29 @@
         fld('PIHAK KEDUA (SCM)', '<div class="rcv-auto">' + (rp ? esc(rp.name) + ' — ' + esc(rp.jab) : '<span class="txt-bad">Profil Receiving belum diatur di Pengaturan</span>') + ' <span class="small muted">(otomatis — mengikuti yang approve: Seto Agustian atau Gerald)</span></div>', 'wide') +
         '</div></div>' +
         '<div class="card card-pad rcv-sec"><h4 class="section-title">C. Material yang Dititipkan <span class="small muted">(' + d.items.length + ' baris)</span></h4>' +
-        '<div class="table-wrap"><table class="grid rcv-items"><thead><tr><th>No</th><th>Deskripsi *</th><th>Qty *</th><th>UOM *</th><th>Keterangan (No. PO / SPK, item)</th><th></th></tr></thead><tbody>' +
+        (isStockDc(d) ? itemsStock(d) : '<div class="table-wrap"><table class="grid rcv-items"><thead><tr><th>No</th><th>Deskripsi *</th><th>Qty *</th><th>UOM *</th><th>Keterangan (No. PO / SPK, item)</th><th></th></tr></thead><tbody>' +
         d.items.map(function (it, i) {
           var k = 'items.' + i + '.';
           return '<tr><td class="c muted">' + (i + 1) + '</td><td>' + inp(k + 'd', it.d, { cls: 'sm', ph: 'mis. Pipa Spoolable 4", 750 Psig, 82X' }) + '</td>' +
             '<td>' + inp(k + 'q', it.q, { cls: 'sm num', type: 'number', num: 1, step: 'any' }) + '</td><td>' + inp(k + 'u', it.u, { cls: 'sm', list: 'kbUom', ph: 'Roll' }) + '</td>' +
             '<td>' + inp(k + 'ket', it.ket, { cls: 'sm', ph: 'mis. PO 4300089259 item 4' }) + '</td><td><button class="icon-btn" data-ka="row-del" data-i="' + i + '">✕</button></td></tr>';
-        }).join('') + '</tbody></table></div><div class="toolbar" style="margin-top:8px"><button class="btn sm" data-ka="row-add">+ Tambah baris</button><span class="small muted">Tip: bisa paste dari Excel (Deskripsi, Qty, UOM, Keterangan).</span></div></div>';
+        }).join('') + '</tbody></table></div><div class="toolbar" style="margin-top:8px"><button class="btn sm" data-ka="row-add">+ Tambah baris</button><span class="small muted">Tip: bisa paste dari Excel (Deskripsi, Qty, UOM, Keterangan).</span></div>') + '</div>';
+    }
+    // Material Stock: KIMAP -> deskripsi, UOM & harga otomatis dari data SAP website (seperti BA Pengembalian)
+    function itemsStock(d) {
+      var t = totals(d);
+      return '<div class="table-wrap"><table class="grid rcv-items"><thead><tr><th>No</th><th>KIMAP *</th><th>Deskripsi *</th><th>Qty *</th><th>UOM *</th><th>Harga satuan (IDR)</th><th>Nilai (IDR)</th><th>Keterangan (No. Reservasi / GI)</th><th></th></tr></thead><tbody>' +
+        d.items.map(function (it, i) {
+          var k = 'items.' + i + '.';
+          return '<tr><td class="c muted">' + (i + 1) + '</td><td>' + inp(k + 'm', it.m, { cls: 'sm mono', ph: 'KIMAP' }) + '</td>' +
+            '<td>' + inp(k + 'd', it.d, { cls: 'sm', ph: 'otomatis dari KIMAP' }) + '</td>' +
+            '<td>' + inp(k + 'q', it.q, { cls: 'sm num', type: 'number', num: 1, step: 'any' }) + '</td><td>' + inp(k + 'u', it.u, { cls: 'sm', list: 'kbUom' }) + '</td>' +
+            '<td>' + inp(k + 'price', it.price, { cls: 'sm num', type: 'number', num: 1, step: 'any', ph: '0' }) + '</td>' +
+            '<td class="num small">' + (has(it.price) && num(it.q) ? idr(num(it.q) * num(it.price)) : '') + '</td>' +
+            '<td>' + inp(k + 'ket', it.ket, { cls: 'sm', ph: 'mis. Resv. 12987034' }) + '</td><td><button class="icon-btn" data-ka="row-del" data-i="' + i + '">✕</button></td></tr>';
+        }).join('') + '</tbody></table></div>' +
+        '<div class="toolbar" style="margin-top:8px"><button class="btn sm" data-ka="row-add">+ Tambah baris</button><button class="btn sm" data-ka="row-add" data-n="5">+ 5 baris</button>' +
+        '<span class="small muted">Isi KIMAP → deskripsi, UOM &amp; harga (MAP SAP) terisi otomatis. Bisa paste dari Excel (KIMAP, Deskripsi, Qty, UOM, Harga, Keterangan).</span><span class="spacer"></span><b class="small" id="kbTot">' + t.n + ' item · Nilai Rp ' + idr(t.val) + '</b></div>';
     }
 
     // ---------- validasi & submit ----------
@@ -350,6 +366,7 @@
       if (d.kind === 'dc') {
         if (!h.p1name) miss.push('Nama Pihak Pertama'); if (!h.p1jab) miss.push('Jabatan Pihak Pertama');
         if (!t.n) miss.push('minimal 1 material');
+        if (isStockDc(d)) { var noK = t.rows.filter(function (x) { return !String(x.m || '').trim(); }).length; if (noK) miss.push('KIMAP (' + noK + ' baris Material Stock belum diisi)'); }
         if (t.rows.some(function (x) { return !x.d || !has(x.q) || !x.u; })) miss.push('Deskripsi, Qty & UOM tiap material');
         if (!recvUid()) miss.push('profil Receiving (Seto) di Pengaturan');
         if (R.memo.dc || (R.editId && (find(R.editId) || {}).memoFile)) { if (!h.memoUser) miss.push('No. Memo Permohonan'); if (!h.memoTgl) miss.push('Tanggal memo'); }
@@ -873,8 +890,15 @@
       party(rp.name, rp.jab);
       K.rich('Dalam hal ini berwenang sebagai ' + rp.jab + ' sebagai **PIHAK KEDUA**.', { after: 6 });
       K.rich('**PIHAK PERTAMA** menitipkan material kepada **PIHAK KEDUA** berupa;', { after: 4 });
-      var rows = totals(r).rows.map(function (x, i) { return [i + 1, x.d, qty(x.q) + ' ' + (x.u || ''), x.ket || '']; });
-      K.table([{ t: 'No', w: 6, a: 'c' }, { t: 'Deskripsi', w: 50 }, { t: 'Qty (UOM)', w: 16, a: 'c' }, { t: 'Keterangan', w: 28 }], rows, { sz: 9.5, hsz: 9.5, after: 8 });
+      var tt = totals(r);
+      if (stk) {
+        var srows = tt.rows.map(function (x, i) { return [i + 1, x.m || '', x.d, qty(x.q) + ' ' + (x.u || ''), has(x.price) ? idr(x.price) : '', has(x.price) ? idr(num(x.q) * num(x.price)) : '', x.ket || '']; });
+        srows.push([{ t: 'TOTAL', a: 'r', b: true }, { span: 1 }, { span: 1 }, { span: 1 }, { span: 1 }, { t: idr(tt.val), a: 'r', b: true }, '']);
+        K.table([{ t: 'No', w: 5, a: 'c' }, { t: 'KIMAP', w: 14, a: 'c' }, { t: 'Deskripsi', w: 32 }, { t: 'Qty (UOM)', w: 11, a: 'c' }, { t: 'Harga Satuan (Rp)', w: 12, a: 'r' }, { t: 'Nilai (Rp)', w: 13, a: 'r' }, { t: 'Keterangan', w: 13 }], srows, { sz: 8.5, hsz: 8.5, after: 8 });
+      } else {
+        var rows = tt.rows.map(function (x, i) { return [i + 1, x.d, qty(x.q) + ' ' + (x.u || ''), x.ket || '']; });
+        K.table([{ t: 'No', w: 6, a: 'c' }, { t: 'Deskripsi', w: 50 }, { t: 'Qty (UOM)', w: 16, a: 'c' }, { t: 'Keterangan', w: 28 }], rows, { sz: 9.5, hsz: 9.5, after: 8 });
+      }
       K.rich('Material tersebut akan disimpan oleh Field ' + F + ' pada ' + (h.gudang || 'Gudang ' + F) + '.', { after: 4 });
       if (h.alasan) K.rich('Alasan penitipan: ' + (h.alasan === 'Lainnya' ? h.alasanLain || 'Lainnya' : h.alasan) + '.', { after: 4 });
       K.rich('**PIHAK PERTAMA menyatakan bahwa :**', { after: 2 });
@@ -1015,7 +1039,7 @@
         ws2.getCell(1, 1).value = 'Rekap BA Penitipan Material — Direct Charge / Stock (Memo VP SCM ' + MEMO_NO + ')'; ws2.getCell(1, 1).font = { name: 'Arial', size: 14, bold: true };
         sheetTable(ws2, 3, c2, list.filter(function (r) { return r.kind === 'dc'; }).map(function (r, i) {
           var s = dcState(r);
-          return [i + 1, (r.no && r.no.no) || '', dv(r.h.tgl), tipeOf(r), r.h.p1name || '', r.h.p1jab || '', totals(r).rows.map(function (x) { return x.d + ' — ' + qty(x.q) + ' ' + (x.u || ''); }).join('\n'), r.h.memoUser || '', dv(dueOf(r)), r.ext ? 's/d ' + dot(r.ext.until) + ' (' + r.ext.memo + ')' : '', r.status, s ? s.t : '', r.done ? dv(r.done.tgl) : ''];
+          return [i + 1, (r.no && r.no.no) || '', dv(r.h.tgl), tipeOf(r), r.h.p1name || '', r.h.p1jab || '', totals(r).rows.map(function (x) { return (x.m ? x.m + ' · ' : '') + x.d + ' — ' + qty(x.q) + ' ' + (x.u || ''); }).join('\n'), r.h.memoUser || '', dv(dueOf(r)), r.ext ? 's/d ' + dot(r.ext.until) + ' (' + r.ext.memo + ')' : '', r.status, s ? s.t : '', r.done ? dv(r.done.tgl) : ''];
         }));
         var buf = await wb.xlsx.writeBuffer();
         saveBlob(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'REKAP_PENGEMBALIAN_PENITIPAN_MATERIAL.xlsx');
@@ -1025,10 +1049,12 @@
 
     // ---------- Event ----------
     function inForm(t) { return t.closest && t.closest('#kbForm'); }
-    function lookupMat(it) {
+    function lookupMat(it, force) {
       var o = S.idx && S.idx.mats && S.idx.mats.get(String(it.m || '').trim().toUpperCase());
       if (!o) return false;
-      it.m = o.m; if (!it.d) it.d = o.d; if (!it.u) it.u = o.u; if (!has(it.price) && o.map) it.price = Math.round(o.map);
+      it.m = o.m;
+      if (force) { it.d = o.d; if (o.u) it.u = o.u; if (o.map) it.price = Math.round(o.map); return true; }
+      if (!it.d) it.d = o.d; if (!it.u) it.u = o.u; if (!has(it.price) && o.map) it.price = Math.round(o.map);
       return true;
     }
     function onField(t, final) {
@@ -1061,9 +1087,9 @@
       if (path === 'h.due') d.h.dueManual = true;
       if (path === 'h.jenis') { var c0 = (CATS[val] || [''])[0]; d.items.forEach(function (x) { if (!x.cat || Object.keys(CATS).some(function (k) { return CATS[k][0] === x.cat; })) x.cat = c0; }); d.docs = []; }
       storeDraft();
-      if (!final) { var tb = document.getElementById('kbTot'); if (tb) { var tt = totals(d); tb.textContent = tt.n + ' item · PO Value Rp ' + idr(tt.val); } return; }
+      if (!final) { var tb = document.getElementById('kbTot'); if (tb) { var tt = totals(d); tb.textContent = tt.n + ' item · ' + (d.kind === 'dc' ? 'Nilai' : 'PO Value') + ' Rp ' + idr(tt.val); } return; }
       var m = /^items\.(\d+)\.m$/.exec(path);
-      if (m) { var it = d.items[+m[1]]; if (it.m && !lookupMat(it)) toast('KIMAP ' + it.m + ' tidak ada di data stok — isi deskripsi manual', true); rerender(); return; }
+      if (m) { var it = d.items[+m[1]]; if (it.m && !lookupMat(it, d.kind === 'dc')) toast('KIMAP ' + it.m + ' tidak ada di data stok — isi deskripsi manual', true); rerender(); return; }
       if (t.hasAttribute('data-rr')) rerender();
     }
     document.addEventListener('input', function (e) { if (inForm(e.target) && e.target.type !== 'file') onField(e.target, false); });
@@ -1072,14 +1098,14 @@
       if (inForm(t)) onField(t, true);
       else if (t.id === 'kbMonth') { R.month = t.value; renderHistory(); }
     });
-    var PASTE = { ret: ['cat', 'm', 'd', 'u', 'kond', 'q', 'price', 'note'], dc: ['d', 'q', 'u', 'ket'] };
+    var PASTE = { ret: ['cat', 'm', 'd', 'u', 'kond', 'q', 'price', 'note'], dc: ['d', 'q', 'u', 'ket'], stk: ['m', 'd', 'q', 'u', 'price', 'ket'] };
     document.addEventListener('paste', function (e) {
       var t = e.target, k = t.getAttribute && t.getAttribute('data-k'), m = k && /^items\.(\d+)\.(\w+)$/.exec(k);
       if (!m || !inForm(t)) return;
       var txt = (e.clipboardData || window.clipboardData).getData('text');
       if (!/[\t\n]/.test(txt.replace(/\n$/, ''))) return;
       e.preventDefault();
-      var d = draft(), cols = PASTE[d.kind], lines = txt.replace(/\r/g, '').replace(/\n+$/, '').split('\n'), r0 = +m[1], c0 = cols.indexOf(m[2]);
+      var d = draft(), cols = PASTE[d.kind === 'dc' && isStockDc(d) ? 'stk' : d.kind], lines = txt.replace(/\r/g, '').replace(/\n+$/, '').split('\n'), r0 = +m[1], c0 = cols.indexOf(m[2]);
       if (c0 < 0) return;
       var toNum = function (v) { v = String(v).trim(); if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(v)) v = v.replace(/\./g, '').replace(',', '.'); else v = v.replace(/,/g, '.'); var n = parseFloat(v); return isFinite(n) ? n : ''; };
       lines.forEach(function (ln, i) {
@@ -1088,7 +1114,7 @@
           var f = cols[c0 + j]; if (!f) return; v = v.trim();
           it[f] = f === 'q' || f === 'price' ? toNum(v) : f === 'kond' ? (KONDISI.filter(function (x) { return x.toLowerCase().indexOf(v.toLowerCase()) === 0; })[0] || v) : f === 'm' ? v.toUpperCase() : v;
         });
-        if (it.m && !it.d) lookupMat(it);
+        if (it.m && (!it.d || (d.kind === 'dc' && c0 === 0))) lookupMat(it, d.kind === 'dc' && !it.d);
       });
       storeDraft(); rerender(); toast(lines.length + ' baris ditempel dari Excel');
     });
