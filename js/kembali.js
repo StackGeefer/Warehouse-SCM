@@ -10,7 +10,7 @@
  *    Pihak Kedua & tanda tangan yang tertempel = yang approve. Memo 2230 otomatis dilampirkan di PDF.
  *    Masa penitipan maks. 3 bulan (+ perpanjangan 1 bulan) dipantau di Riwayat.
  *
- * Data: data/kembali.js (terenkripsi): { seq: {ret, dc}, list } · lampiran memo User: data/kembali/<id>-memo.js
+ * Data: data/kembali.js (terenkripsi): { seq: {ret, dc}, list } · lampiran User (memo penitipan / Bon Pengembalian): data/kembali/<id>-memo.js
  */
 (function (root) {
   'use strict';
@@ -173,16 +173,16 @@
     function storeFotos() { if (root.Store) root.Store.set(fotoKey(), draftFids()).catch(function () {}); }
     function itemFotos(items) { var o = {}; (items || []).forEach(function (it) { if (it.fid && R.fotos[it.fid]) o[it.fid] = R.fotos[it.fid]; }); return o; }
     // kompres foto: sisi terpanjang maks. 1100 px, JPEG
-    function compress(file) {
+    function compress(file, maxD, qual) {
       return new Promise(function (res, rej) {
         var fr = new FileReader();
         fr.onload = function () {
           var im = new Image();
           im.onload = function () {
-            var k = Math.min(1, 1100 / Math.max(im.naturalWidth, im.naturalHeight)), cv = document.createElement('canvas');
+            var k = Math.min(1, (maxD || 1100) / Math.max(im.naturalWidth, im.naturalHeight)), cv = document.createElement('canvas');
             cv.width = Math.round(im.naturalWidth * k); cv.height = Math.round(im.naturalHeight * k);
             var g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(im, 0, 0, cv.width, cv.height);
-            res(cv.toDataURL('image/jpeg', 0.72));
+            res(cv.toDataURL('image/jpeg', qual || 0.72));
           };
           im.onerror = function () { rej(new Error('File bukan gambar')); };
           im.src = fr.result;
@@ -275,6 +275,7 @@
         fld('Hasil preliminary inspection', sel('h.inspeksi', h.inspeksi, INSPEKSI)) +
         (proj ? fld('Nama Project *', inp('h.project', h.project, { ph: 'mis. Flowline RK 2025' })) + fld('No. AFE *', inp('h.afe', h.afe, { cls: 'mono' })) + fld('Status AFE', sel('h.afeSt', h.afeSt, AFE_ST, { blank: '— pilih —' })) : '') +
         fld('No. Reservasi return / dokumen SAP', inp('h.reservasi', h.reservasi, { cls: 'mono' })) +
+        bonField(d) +
         fld('Nama AP / Entitas', inp('h.ap', h.ap)) +
         fld('Lokasi Warehouse', inp('h.wh', h.wh, { rr: 1 })) +
         fld('Kode (No. BA–…/KBO)', inp('h.kbo', h.kbo, { cls: 'mono', rr: 1 })) +
@@ -295,6 +296,13 @@
         '<span class="small muted">Tip: salin kolom dari Excel (Category, KIMAP, Deskripsi, UOM, Kondisi, Qty, Harga, Keterangan) lalu tempel di sel pertama.</span><span class="spacer"></span><b class="small" id="kbTot">' + t.n + ' item · PO Value Rp ' + idr(t.val) + '</b></div></div>' +
         '<div class="card card-pad rcv-sec"><h4 class="section-title">C. Penandatangan</h4>' +
         '<div class="kb-sign-g"><b>' + (proj ? 'Tim Project' : 'Fungsi User') + '</b> <span class="small muted">(ketik manual, tanda tangan basah — min. 1, maks. 3)</span>' + people('user', d.sign.user, 3) + '</div></div>';
+    }
+    // Bon Pengembalian User (PDF / foto) -> lampiran di PDF BA Pengembalian
+    function bonField(d) {
+      var f = R.memo.ret || (R.editId && (find(R.editId) || {}).memoFile) || null;
+      return fld('Upload Bon Pengembalian User (PDF maks. 3 MB / foto JPG, PNG)', '<input type="file" class="input" accept="application/pdf,.pdf,image/jpeg,image/png" id="kbMemoFile">' +
+        (f ? '<span class="small">📎 ' + esc(f.name) + ' · ' + Math.round((f.size || 0) / 1024) + ' KB' + (R.memo.ret ? ' <a href="#" data-ka="memo-clear">hapus</a>' : ' (tersimpan — pilih file lain untuk mengganti)') + '</span>' : '<span class="small muted">Ikut dilampirkan di PDF BA</span>')) +
+        (f ? fld('No. Bon Pengembalian', inp('h.bon', d.h.bon, { cls: 'mono', ph: 'opsional' })) : '');
     }
     // Foto material: maks. 1 foto per baris (KIMAP), dikompres di browser
     function fotoCell(it, i) {
@@ -426,7 +434,7 @@
           return D;
         }, (kind === 'dc' ? 'Penitipan material' : 'Pengembalian material') + ': ' + (editId ? 'ubah ' : 'pengajuan ') + (kind === 'dc' ? body.h.p1name : body.h.jenis + ' ' + body.h.fungsi) + ' (' + me() + ')');
         if (nF && !lost) await ctx.pass().atomic(body.fotoFile.path, 'MW_KBF', 'Foto material — ' + id, function () { return fotos; }, 'Pengembalian/Penitipan: foto material ' + body.no.no + ' (' + me() + ')');
-        if (memo && !lost) await ctx.pass().atomic(body.memoFile.path, 'MW_KBF', 'Lampiran memo User — ' + id, function () { return memo; }, 'Penitipan material: lampiran memo ' + body.no.no + ' (' + me() + ')');
+        if (memo && !lost) await ctx.pass().atomic(body.memoFile.path, 'MW_KBF', (kind === 'ret' ? 'Bon Pengembalian User — ' : 'Lampiran memo User — ') + id, function () { return memo; }, (kind === 'ret' ? 'Pengembalian material: bon pengembalian User ' : 'Penitipan material: lampiran memo ') + body.no.no + ' (' + me() + ')');
         if (lost) toast('Data sudah dihapus orang lain — perubahan tidak tersimpan', true);
         else toast(editId ? (reapp ? 'Perubahan disimpan — menunggu approval ulang' : 'Perubahan disimpan') : 'Diajukan — menunggu approval ' + (kind === 'dc' ? 'Seto Agustian / Gerald' : 'Gerald / Seto'));
         clearDraft(kind);
@@ -853,7 +861,7 @@
       tot.push({ t: idr(t.val), a: 'r', b: true }, ''); if (anyF) tot.push('');
       rows.push(tot);
       K.table(cols, rows, { sz: 7.5, hsz: 7.5, fill: true });
-      K.font(7.5, 'italic'); doc.text('Lampiran BA ' + no + ' — mengacu ' + TKO_RET + ' Lampiran 4. GR Slip mengikuti dokumen SAP.', K.L, K.y + 4);
+      K.font(7.5, 'italic'); doc.text('Lampiran BA ' + no + ' — mengacu ' + TKO_RET + ' Lampiran 4. GR Slip mengikuti dokumen SAP.' + (r.memoFile ? ' Bon Pengembalian User' + (h.bon ? ' No. ' + h.bon : '') + ' terlampir.' : ''), K.L, K.y + 4);
       // halaman foto material (3 x 2 per halaman)
       var withF = t.rows.map(function (x, i) { return { x: x, i: i }; }).filter(function (o) { return o.x.fid && F[o.x.fid]; });
       for (var fi = 0; fi < withF.length; fi++) {
@@ -959,10 +967,36 @@
       } else warn.push('Memo VP SCM ' + MEMO_NO + ' belum ada di TKO & Referensi');
       if (r.memoFile && r.memoFile.path) {
         try {
-          var f = r.id === 'draft' ? R.memo.dc : await ctx.pass().readJSON(r.memoFile.path);
+          var f = r.memoFile.path === 'draft' ? R.memo.dc : await ctx.pass().readJSON(r.memoFile.path);
           if (f && f.b64) { var bin = atob(f.b64), u8 = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); await attach(u8, 'Lampiran 2. Memo Permohonan Penitipan' + (r.h.memoUser ? ' No. ' + r.h.memoUser : '')); }
         } catch (e) { warn.push('Memo User gagal dilampirkan: ' + e.message); }
       }
+      return { bytes: await out.save(), warn: warn };
+    }
+    // lampiran file User (PDF -> halaman disalin; foto -> 1 halaman A4) dengan label di kiri atas
+    async function attachFile(PL, out, font, f, label) {
+      var bin = atob(f.b64), u8 = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      var isPdf = /pdf/i.test(f.type || '') || /\.pdf$/i.test(f.name || '') || (u8[0] === 0x25 && u8[1] === 0x50);
+      if (isPdf) {
+        var src = await PL.PDFDocument.load(u8, { ignoreEncryption: true }), pages = await out.copyPages(src, src.getPageIndices());
+        pages.forEach(function (p, i) { out.addPage(p); if (!i) { var sz = p.getSize(); p.drawText(label, { x: 40, y: sz.height - 24, size: 10, font: font, color: PL.rgb(0, 0, 0) }); } });
+        return;
+      }
+      var png = u8[0] === 0x89 && u8[1] === 0x50, img = png ? await out.embedPng(u8) : await out.embedJpg(u8);
+      var pg = out.addPage([595.28, 841.89]), maxW = 595.28 - 80, maxH = 841.89 - 100, sc = Math.min(maxW / img.width, maxH / img.height, 1.5);
+      var w = img.width * sc, h = img.height * sc;
+      pg.drawText(label, { x: 40, y: 841.89 - 34, size: 11, font: font, color: PL.rgb(0, 0, 0) });
+      pg.drawImage(img, { x: (595.28 - w) / 2, y: 841.89 - 50 - h, width: w, height: h });
+    }
+    // BA Pengembalian + Lampiran: Bon Pengembalian User
+    async function buildRetBytes(r, doc) {
+      var PL = await loadPdfLib(), out = await PL.PDFDocument.load(doc.output('arraybuffer')), warn = [];
+      var font = await out.embedFont(PL.StandardFonts.HelveticaBold);
+      try {
+        var f = r.memoFile.path === 'draft' ? R.memo.ret : await ctx.pass().readJSON(r.memoFile.path);
+        if (f && f.b64) await attachFile(PL, out, font, f, 'Lampiran. Bon Pengembalian User' + (r.h.bon ? ' No. ' + r.h.bon : ''));
+        else warn.push('Bon Pengembalian User tidak ditemukan');
+      } catch (e) { warn.push('Bon Pengembalian User gagal dilampirkan: ' + e.message); }
       return { bytes: await out.save(), warn: warn };
     }
     function fileBase(r) { return (r.kind === 'dc' ? (isStockDc(r) ? 'BA_Penitipan_Stock_' : 'BA_Penitipan_DC_') : 'BA_Pengembalian_') + String((r.no && r.no.no) || 'DRAFT').replace(/[\/\\\s]+/g, '_'); }
@@ -975,8 +1009,8 @@
       loading('Membuat PDF…');
       try {
         var doc = await buildPdf(r);
-        if (r.kind === 'dc') {
-          var o = await buildDcBytes(r, doc);
+        if (r.kind === 'dc' || (r.memoFile && r.memoFile.path)) {
+          var o = r.kind === 'dc' ? await buildDcBytes(r, doc) : await buildRetBytes(r, doc);
           saveBlob(new Blob([o.bytes], { type: 'application/pdf' }), fileBase(r) + '.pdf');
           if (o.warn.length) toast(o.warn.join(' · '), true);
         } else doc.save(fileBase(r) + '.pdf');
@@ -1076,9 +1110,20 @@
       }
       if (t.id === 'kbMemoFile') {
         var f = t.files[0]; if (!f) return;
+        var isImg = d.kind === 'ret' && (/^image\//.test(f.type) || /\.(jpe?g|png)$/i.test(f.name));
+        if (isImg) {
+          // foto bon: dikecilkan di browser (tetap terbaca) agar file tersimpan ringan
+          loading('Memproses foto bon…');
+          compress(f, 1800, 0.8).then(function (url) {
+            var b64 = url.split(',')[1];
+            R.memo.ret = { name: f.name.replace(/\.\w+$/, '') + '.jpg', size: Math.round(b64.length * 0.75), type: 'image/jpeg', b64: b64 }; rerender();
+          }, function (e) { toast('Gagal memproses foto: ' + e.message, true); t.value = ''; }).then(function () { loading(false); });
+          return;
+        }
         if (f.size > 3 * 1048576) { toast('Maksimal 3 MB', true); t.value = ''; return; }
         var fr = new FileReader();
-        fr.onload = function () { R.memo.dc = { name: f.name, size: f.size, b64: String(fr.result).split(',')[1] }; rerender(); };
+        if (d.kind === 'ret' ? !/^(application\/pdf|image\/(jpeg|png))$/.test(f.type) && !/\.(pdf|jpe?g|png)$/i.test(f.name) : !/pdf$/i.test(f.type) && !/\.pdf$/i.test(f.name)) { toast(d.kind === 'ret' ? 'File harus PDF, JPG atau PNG' : 'File harus PDF', true); t.value = ''; return; }
+        fr.onload = function () { R.memo[d.kind] = { name: f.name, size: f.size, type: f.type || (/\.pdf$/i.test(f.name) ? 'application/pdf' : 'image/jpeg'), b64: String(fr.result).split(',')[1] }; rerender(); };
         fr.readAsDataURL(f); return;
       }
       var path = t.getAttribute('data-k'); if (!path) return;
@@ -1137,7 +1182,7 @@
       else if (act === 'p-add' && d) { (d.sign[a.getAttribute('data-g')] = d.sign[a.getAttribute('data-g')] || []).push({ name: '', jab: '' }); storeDraft(); rerender(); }
       else if (act === 'p-del' && d) { d.sign[a.getAttribute('data-g')].splice(+a.getAttribute('data-i'), 1); storeDraft(); rerender(); }
       else if (act === 'due-auto' && d) { d.h.dueManual = false; d.h.due = ''; storeDraft(); rerender(); }
-      else if (act === 'memo-clear') { delete R.memo.dc; rerender(); }
+      else if (act === 'memo-clear') { delete R.memo[R.kind]; rerender(); }
       else if (act === 'foto-del' && d) { var fr0 = d.items[+a.getAttribute('data-i')]; if (fr0) { delete R.fotos[fr0.fid]; delete fr0.fid; storeDraft(); storeFotos(); rerender(); } }
       else if (act === 'foto-view') { var src = R.fotos[a.getAttribute('data-fid')]; if (src) { var w = window.open(''); if (w) w.document.write('<img src="' + src + '" style="max-width:100%">'); } }
       else if (act === 'reset') { if (confirm('Kosongkan seluruh isian form?')) { clearDraft(); rerender(); } }
@@ -1146,7 +1191,7 @@
       else if (act === 'preview' && d) {
         var miss = validate(d);
         if (miss.length) { toast('Lengkapi dulu: ' + miss.join(', '), true); return; }
-        R.previewRec = Object.assign({ id: 'draft', status: '' }, cleanBody(d), R.memo.dc && d.kind === 'dc' ? { memoFile: { name: R.memo.dc.name, size: R.memo.dc.size, path: 'draft' } } : {});
+        R.previewRec = Object.assign({ id: 'draft', status: '' }, cleanBody(d), R.memo[d.kind] ? { memoFile: { name: R.memo[d.kind].name, size: R.memo[d.kind].size, path: 'draft' } } : (R.editId && (find(R.editId) || {}).memoFile ? { memoFile: find(R.editId).memoFile } : {}));
         openExport('draft');
       }
       else if (act === 'kf') { R.kf = a.getAttribute('data-v'); renderHistory(); }
