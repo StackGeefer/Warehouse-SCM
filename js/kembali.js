@@ -315,6 +315,7 @@
       return '<div class="card card-pad rcv-sec"><h4 class="section-title">A. Data Penitipan <span class="small muted">(Memo VP SCM No. ' + MEMO_NO + ')</span></h4><div class="rcv-grid">' +
         fld('Jenis material *', sel('h.tipe', tipeOf(d), TIPE_DC, { rr: 1 })) +
         fld('Tanggal BA *', inp('h.tgl', h.tgl, { type: 'date', rr: 1 })) +
+        (isStockDc(d) ? fld('No. GI (Goods Issue) SAP', inp('h.gi', h.gi, { cls: 'mono', ph: 'mis. 4933895830' }) + '<span class="small muted">Material Stock yang sudah di-GI ke User</span>') : '') +
         fld('Field', inp('h.field', h.field, { ph: 'Rantau' })) +
         fld('Lokasi Warehouse', inp('h.wh', h.wh)) +
         fld('Gudang penyimpanan', inp('h.gudang', h.gudang)) +
@@ -904,7 +905,7 @@
       K.rich('**PIHAK PERTAMA menyatakan bahwa :**', { after: 2 });
       var due = dueOf(Object.assign({}, r, { ext: null }));
       var pts = [
-        stk ? 'Status Material tersebut adalah **Material Stock** dan tetap tercatat sebagai persediaan sesuai data SAP SCM ' + F + '.'
+        stk ? 'Status Material tersebut adalah **Material Stock yang sudah di-GI (Goods Issue)** dari SAP SCM ' + F + (h.gi ? ' (No. GI ' + h.gi + ')' : '') + ' kepada PIHAK PERTAMA, sehingga material tersebut tidak lagi tercatat sebagai persediaan SCM ' + F + ' dan hanya dititipkan penyimpanannya di gudang.'
           : 'Status Material tersebut **Bukan Stock** dan **Bukan Ex Stock** sehingga pencatatan tidak diperlukan di SCM ' + F + '.',
         'Bersedia memindahkan material tersebut keluar gudang penyimpanan SCM ' + F + ' apabila diminta dalam hal diadakan Audit, arahan manajemen, dan/atau okupansi gudang meningkat.',
         'Sesuai Memo VP SCM No.' + MEMO_NO + ' terkait Ketentuan Penyimpanan Sementara Material Direct Charge di Warehouse (Lampiran 1)' + (h.memoUser ? ' dan Memo Permohonan Penitipan No. ' + h.memoUser + (h.memoTgl ? ' tanggal ' + longDate(h.memoTgl) : '') + (r.memoFile ? ' (Lampiran 2)' : '') : '') + '.',
