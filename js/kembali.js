@@ -469,6 +469,8 @@
         return true;
       });
       var list = base.filter(function (r) { return inTab(r, R.filt); });
+      var pend = base.filter(function (r) { return r.status === ST.pending && canApproveRec(r); });
+      R.bulkIds = pend.map(function (r) { return r.id; });
       var warn = all.filter(function (r) { var s = dcState(r); return s && (s.k === 'over' || s.k === 'soon'); });
       var mine = R.signs.users[S.user.id];
       v.innerHTML = (ctx.isOwner() && (!mine || !mine.img) ? '<div class="card card-pad remind-card">Lengkapi <b>nama lengkap, jabatan &amp; tanda tangan</b> Anda di <a href="#/pengaturan">Pengaturan → Tanda tangan &amp; profil penyetuju</a> agar tertempel otomatis saat approve.</div>' : '') +
@@ -479,7 +481,7 @@
         }).join('') + '</div>' +
         '<select class="select" id="kbMonth"><option value="">Semua bulan</option>' + Object.keys(months).filter(Boolean).sort().reverse().map(function (m) { return '<option value="' + m + '"' + (R.month === m ? ' selected' : '') + '>' + BLN[+m.slice(5) - 1] + ' ' + m.slice(0, 4) + '</option>'; }).join('') + '</select>' +
         '<input class="input" id="kbQ" style="flex:1;min-width:200px" placeholder="Cari nomor BA, fungsi, user, KIMAP, PO, AFE…" value="' + esc(R.q) + '">' +
-        '<button class="btn" data-ka="refresh">Muat ulang</button><button class="btn" data-ka="rekap">Rekap Excel</button>' + (ctx.readOnly && ctx.readOnly() ? '' : '<a class="btn primary" href="#/kembali">+ Buat BA</a>') + '</div>' +
+        '<button class="btn" data-ka="refresh">Muat ulang</button><button class="btn" data-ka="rekap">Rekap Excel</button>' + (pend.length > 1 ? '<button class="btn approve-all" data-ka="approve-all">Approve semua <span class="chip-n">' + pend.length + '</span></button>' : '') + (ctx.readOnly && ctx.readOnly() ? '' : '<a class="btn primary" href="#/kembali">+ Buat BA</a>') + '</div>' +
         '<div class="card"><div class="card-pad fleet-statbar"><div class="chips">' + TABS.map(function (t) {
           return '<button class="chip-toggle' + (R.filt === t ? ' on' : '') + '" data-ka="tab" data-v="' + esc(t) + '">' + esc(t) + ' <span class="chip-n">' + base.filter(function (r) { return inTab(r, t); }).length + '</span></button>';
         }).join('') + '<span class="small muted" style="margin-left:auto">Menampilkan <b>' + list.length + '</b> dari ' + all.length + ' dokumen</span></div></div>' +
@@ -535,6 +537,72 @@
         t.rows.map(function (x, i) { return '<tr><td>' + (i + 1) + '</td><td>' + esc((x.m ? x.m + ' · ' : '') + x.d) + '</td><td class="num">' + qty(x.q) + ' ' + esc(x.u || '') + '</td><td>' + esc(r.kind === 'dc' ? x.ket || '' : x.kond || '') + '</td></tr>'; }).join('') + '</tbody></table>' +
         '<div class="sign-preview"><div class="small muted">' + (r.kind === 'dc' ? 'Tanda tangan Anda (' + esc(sg.name) + ' — ' + esc(sg.jab) + ') tertempel sebagai <b>Pihak Kedua</b>:' : 'Tanda tangan Anda tertempel di <b>Tim Warehouse Operation &amp; Material Management</b>:') + '</div><img src="' + sg.img + '" alt="Tanda tangan"><b>' + esc(sg.name) + '</b><div class="small muted">' + esc(sg.jab || '') + '</div></div>' +
         '<div class="toolbar"><button class="btn primary" data-ka="approve-do" data-id="' + esc(r.id) + '">Approve &amp; tempel tanda tangan</button><button class="btn" data-ka="export" data-id="' + esc(r.id) + '">Preview</button></div></div>');
+    }
+    // ---------- approve semua (rekap dulu, lalu 1x simpan) ----------
+    function openApproveAll() {
+      var recs = (R.bulkIds || []).map(find).filter(function (r) { return r && r.status === ST.pending && canApproveRec(r); });
+      if (!recs.length) { toast('Tidak ada dokumen menunggu approval', true); return; }
+      var sg = signerFor(recs[0]);
+      if (!sg || !sg.img) { toast('Atur tanda tangan & profil Anda dulu di Pengaturan', true); location.hash = '#/pengaturan'; return; }
+      var grp = {};
+      recs.forEach(function (r) {
+        var k = r.kind === 'dc' ? 'Penitipan · ' + tipeOf(r) : 'Pengembalian · ' + (r.h.jenis || '—'), t = totals(r);
+        var g = grp[k] = grp[k] || { n: 0, it: 0, val: 0 }; g.n++; g.it += t.n; g.val += t.val;
+      });
+      var tot = recs.reduce(function (a, r) { var t = totals(r); a.it += t.n; a.val += t.val; return a; }, { it: 0, val: 0 });
+      drawerOpen('<div class="drawer-head"><div style="flex:1"><div class="mono muted">Approve semua</div><h2>' + recs.length + ' dokumen menunggu approval</h2></div><button class="icon-btn" data-act="close-drawer">✕</button></div><div class="drawer-body">' +
+        '<div class="small muted">Sesuai filter yang sedang tampil (jenis dokumen, bulan &amp; pencarian). Hilangkan centang dokumen yang belum ingin di-approve.</div>' +
+        '<table class="grid ba-all-sum"><thead><tr><th>Rekap</th><th class="num">Dokumen</th><th class="num">Item</th><th class="num">Nilai (Rp)</th></tr></thead><tbody>' +
+        Object.keys(grp).sort().map(function (k) { var g = grp[k]; return '<tr><td>' + esc(k) + '</td><td class="num">' + g.n + '</td><td class="num">' + g.it + '</td><td class="num">' + (g.val ? idr(g.val) : '—') + '</td></tr>'; }).join('') +
+        '<tr class="ba-all-tot"><td><b>Total</b></td><td class="num"><b>' + recs.length + '</b></td><td class="num"><b>' + tot.it + '</b></td><td class="num"><b>' + (tot.val ? idr(tot.val) : '—') + '</b></td></tr></tbody></table>' +
+        '<div class="ba-all-bar"><label><input type="checkbox" id="baAllChk" checked> Pilih semua</label><span class="small muted" id="baAllInfo"></span></div>' +
+        '<div class="ba-all-list">' + recs.map(function (r) {
+          var t = totals(r), who = r.kind === 'dc' ? (r.h.p1name || '') : (r.h.fungsi || '') + ((r.sign && r.sign.user || []).length ? ' · ' + r.sign.user.map(function (p) { return p.name; }).join(', ') : '');
+          return '<label class="ba-all-it"><input type="checkbox" class="baAllOne" value="' + esc(r.id) + '" checked data-v="' + t.val + '" data-n="' + t.n + '">' +
+            '<div><div><b class="mono">' + esc((r.no && r.no.no) || '—') + '</b> <span class="badge ' + (r.kind === 'dc' ? 'bau' : 'ro') + '">' + esc(KIND_SHORT[r.kind]) + '</span>' + (r.reapprove ? ' <span class="badge warn">diedit</span>' : '') + '</div>' +
+            '<div class="small">' + esc(dot(r.h.tgl)) + ' · ' + esc(who) + ' · ' + esc(r.kind === 'dc' ? tipeOf(r) : (r.h.jenis || '')) + '</div>' +
+            '<ul class="small muted">' + t.rows.slice(0, 3).map(function (x) { return '<li>' + esc(qty(x.q) + ' ' + (x.u || '') + ' — ' + (x.m ? x.m + ' · ' : '') + x.d) + '</li>'; }).join('') + (t.n > 3 ? '<li>… +' + (t.n - 3) + ' item lagi</li>' : '') + '</ul></div>' +
+            '<div class="num small">' + (t.val ? 'Rp ' + idr(t.val) : '') + '</div></label>';
+        }).join('') + '</div>' +
+        '<div class="sign-preview"><div class="small muted">Tanda tangan Anda tertempel di semua dokumen terpilih' + (recs.some(function (r) { return r.kind === 'dc'; }) ? ' (BA Penitipan: sebagai <b>Pihak Kedua</b>)' : '') + ':</div><img src="' + sg.img + '" alt="Tanda tangan"><b>' + esc(sg.name) + '</b><div class="small muted">' + esc(sg.jab || '') + '</div></div>' +
+        '<div class="toolbar"><button class="btn primary" data-ka="approve-all-do" id="baAllGo">Approve &amp; tempel tanda tangan</button><button class="btn" data-act="close-drawer">Batal</button></div></div>');
+      var dr = $('#drawer');
+      function sync() {
+        var ch = [].slice.call(dr.querySelectorAll('.baAllOne')), on = ch.filter(function (c) { return c.checked; });
+        var v = on.reduce(function (a, c) { return a + (+c.getAttribute('data-v') || 0); }, 0), n = on.reduce(function (a, c) { return a + (+c.getAttribute('data-n') || 0); }, 0);
+        dr.querySelector('#baAllChk').checked = on.length === ch.length;
+        dr.querySelector('#baAllInfo').textContent = on.length + ' dari ' + ch.length + ' dokumen dipilih · ' + n + ' item' + (v ? ' · Rp ' + idr(v) : '');
+        var go = dr.querySelector('#baAllGo'); go.disabled = !on.length; go.innerHTML = 'Approve ' + on.length + ' dokumen &amp; tempel tanda tangan';
+      }
+      dr.querySelector('#baAllChk').addEventListener('change', function () { var c = this.checked; dr.querySelectorAll('.baAllOne').forEach(function (x) { x.checked = c; }); sync(); });
+      dr.querySelectorAll('.baAllOne').forEach(function (x) { x.addEventListener('change', sync); });
+      sync();
+    }
+    async function approveAll() {
+      var ids = [].slice.call(document.querySelectorAll('#drawer .baAllOne')).filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+      var recs = ids.map(find).filter(function (r) { return r && r.status === ST.pending && canApproveRec(r); });
+      if (!recs.length) return;
+      var signer = signerFor(recs[0]), at = new Date().toISOString(), uid = S.user.id;
+      if (!signer || !signer.img) { toast('Tanda tangan belum diatur', true); return; }
+      if (!confirm('Approve ' + recs.length + ' dokumen sekaligus dan tempel tanda tangan ' + signer.name + '?')) return;
+      var ok = {}; recs.forEach(function (r) { ok[r.id] = 1; });
+      var done = [];
+      loading('Menyimpan approval ' + recs.length + ' dokumen…');
+      try {
+        await save(function (D) {
+          done = [];
+          D.list = D.list.map(function (x) {
+            if (!ok[x.id] || x.status !== ST.pending) return x;
+            done.push((x.no && x.no.no) || x.id);
+            var sg = {}; sg[signer.uid] = at;
+            return Object.assign({}, x, { status: ST.ok, approvedBy: me(), approvedById: uid, approvedAt: at, signerUid: signer.uid, signed: sg, reapprove: false });
+          });
+          return D;
+        }, 'Pengembalian/Penitipan: approve semua ' + recs.length + ' dokumen (' + me() + ')');
+        ctx.closeDrawer();
+        toast('Disetujui ' + done.length + ' dokumen' + (done.length < recs.length ? ' — ' + (recs.length - done.length) + ' sudah diproses orang lain' : ''));
+      } catch (e) { toast('Gagal approve: ' + e.message, true); }
+      finally { loading(false); if (ctx.route() === 'kembali-riwayat') renderHistory(); }
     }
     async function approve(id) {
       var r = find(id);
@@ -1200,6 +1268,8 @@
       else if (act === 'rekap') exportRekap();
       else if (act === 'approve') openApprove(id);
       else if (act === 'approve-do') approve(id);
+      else if (act === 'approve-all') openApproveAll();
+      else if (act === 'approve-all-do') approveAll();
       else if (act === 'reject') { var why = prompt('Alasan menolak (opsional):', ''); if (why !== null) setStatus(id, ST.no, { rejectBy: me(), rejectNote: why }, 'Pengajuan ditolak'); }
       else if (act === 'cancel') { if (confirm('Batalkan pengajuan ini?')) setStatus(id, ST.cancel, null, 'Pengajuan dibatalkan'); }
       else if (act === 'revise') requestRevision(id);
