@@ -136,7 +136,7 @@
     }
     function docLabel(p) { return p.st === 'Sudah SA' ? (p.sa ? 'SA ' + p.sa.split(',')[0] : p.ro ? 'PO ' + p.ro.split(',')[0] : 'SA') : p.st === 'Sudah RO' ? (p.ro ? 'RO ' + p.ro.split(',')[0] : 'RO') : p.st === 'Sudah PR' ? (p.pr ? 'PR ' + p.pr.split(',')[0] : 'PR') : p.st === 'Tidak ada' ? 'Tidak ada' : p.st === 'Rencana' ? 'RENCANA' : 'BELUM PR'; }
     function autoStatus(p) { return p.sa ? 'Sudah SA' : p.ro ? 'Sudah RO' : p.pr ? 'Sudah PR' : null; }
-    // BBM: 2 periode per bulan (P1 tgl 1–15, P2 tgl 16–akhir) — dokumen disimpan di p.p1 / p.p2
+    // BBM: 2 periode per bulan (P1 tgl 1–14, P2 tgl 15–akhir bulan) — dokumen disimpan di p.p1 / p.p2
     var PP = ['p1', 'p2'];
     function hasPer(p) { return !!(p && (p.p1 || p.p2)); }
     function twoPer(l, p) { return !!(l && l.dua) || hasPer(p); }
@@ -146,7 +146,7 @@
       var out = PP.map(function (q, i) {
         var o = p[q] || {}, no = o[k], ex = sa ? [o.tgl ? esc(dmy(o.tgl)) : '', o.inv ? 'Inv ' + esc(o.inv) : ''].filter(Boolean).join(' · ') : '';
         if (!no && !ex) return '';
-        return '<div class="rk-pp"><span class="rk-ppl">P' + (i + 1) + '</span><div>' + (no ? '<div class="mono rk-doc">' + esc(no).replace(/, /g, '<br>') + '</div>' : '') + (ex ? '<div class="small muted">' + ex + '</div>' : '') + '</div></div>';
+        return '<div class="rk-pp"><span class="rk-ppl" title="Periode ' + (i + 1) + ' · tgl ' + (i ? '15–akhir bulan' : '1–14') + '">P' + (i + 1) + '</span><div>' + (no ? '<div class="mono rk-doc">' + esc(no).replace(/, /g, '<br>') + '</div>' : '') + (ex ? '<div class="small muted">' + ex + '</div>' : '') + '</div></div>';
       }).join('');
       if (!out && v == null) return '<span class="muted">—</span>';
       return out + (v != null ? '<div class="small">' + rp(v) + '</div>' : '');
@@ -409,7 +409,7 @@
         ms.forEach(function (m) { grand.m[m] = (grand.m[m] || 0) + (sub.m[m] || 0); }); grand.t += sub.t; grand.done += sub.done; grand.ren += sub.ren; grand.bel += sub.bel;
       });
       sum += '<tr class="total grand"><td>TOTAL</td><td></td>' + ms.map(function (m) { return '<td class="num">' + nf(grand.m[m]) + '</td>'; }).join('') + '<td class="num">' + nf(grand.t) + '</td><td class="num">' + nf(grand.done) + '</td><td class="num">' + nf(grand.bel) + '</td></tr></tbody></table></div>' +
-        '<div class="small muted rk-note">Jan–Agu = realisasi (sudah GR/SA &amp; invoice di SAP); Sep–Nov = realisasi monitoring; Desember = forecast (rata-rata qty Okt–Nov × harga asumsi); pelumas Desember = rata-rata Jan–Nov. Klik sel untuk update status &amp; No. PR / RO / SA.</div></div>';
+        '<div class="small muted rk-note">Dokumen BBM &amp; Handling Fee per bulan dibagi 2 periode: <b>P1</b> = tgl 1–14, <b>P2</b> = tgl 15–akhir bulan. Jan–Agu = realisasi (sudah GR/SA &amp; invoice di SAP); Sep–Nov = realisasi monitoring; Desember = forecast (rata-rata qty Okt–Nov × harga asumsi); pelumas Desember = rata-rata Jan–Nov. Klik sel untuk update status &amp; No. PR / RO / SA.</div></div>';
       var asum = '<div class="card card-pad rk-asum"><div class="rk-sec-h"><h3>Asumsi forecast</h3>' + (ed ? '<button class="btn sm ghost" data-rk="asumsi">Ubah</button>' : '') + '</div><div class="rk-asum-g">' +
         [['Kurs dipakai', a.kurs ? 'Rp ' + nf(a.kurs) + ' / USD' : '—'], ['Kurs lama (budget)', a.kursLama ? 'Rp ' + nf(a.kursLama) : '—'], ['Biosolar Des', a.bio ? 'Rp ' + nf(a.bio, 2) + ' / L' : '—'], ['Pertalite Des', a.pert ? 'Rp ' + nf(a.pert, 2) + ' / L' : '—'], ['Handling Fee Des', a.hf ? 'Rp ' + nf(a.hf) + ' / L' : '—']]
           .map(function (x) { return '<div><span>' + x[0] + '</span><b>' + x[1] + '</b></div>'; }).join('') + '</div></div>';
@@ -459,7 +459,7 @@
     function perForm(p) {
       var blk = function (i) {
         var o = p['p' + i] || {}, pre = 'rkP' + i;
-        return '<div class="rk-dg per p' + i + '"><b>Periode ' + i + ' <span class="muted">· tgl ' + (i === 1 ? '1–15' : '16–akhir') + '</span></b>' +
+        return '<div class="rk-dg per p' + i + '"><b>Periode ' + i + ' <span class="muted">· tgl ' + (i === 1 ? '1–14' : '15–akhir') + '</span></b>' +
           fld('No. PR', inp(pre + 'pr', o.pr, i === 1 ? 'mis. 200270670' : 'mis. 200270671')) +
           fld('No. RO / PO', inp(pre + 'ro', o.ro, 'mis. 4300093162')) +
           fld('No. GR / SA', inp(pre + 'sa', o.sa, 'mis. 5013350075')) +
@@ -495,7 +495,7 @@
         fld('Tgl SA / dokumen', inp('rkSaTgl', p.saTgl, '', 'date')) + fld('No. Invoice', inp('rkInv', p.inv, 'opsional')) + '</div>' +
         '</div>') +
         fld('Keterangan', '<textarea class="input" id="rkKet" rows="2" placeholder="Catatan / tindak lanjut">' + esc(p.ket || '') + '</textarea>', 'full') +
-        '<div class="small muted">Status otomatis menyesuaikan saat No. PR / RO / SA diisi (tetap bisa dipilih manual). ' + (dua ? 'Isi dokumen per periode: <b>P1</b> = tgl 1–15, <b>P2</b> = tgl 16–akhir bulan. Kalau satu periode punya 2 nomor (mis. 2 SA), pisahkan dengan koma.' : 'Beberapa nomor dipisah koma.') + ' Nilai PR / RO / SA kosong = memakai nilai estimasi. Satu bulan boleh berisi beberapa dokumen — klik <b>+ Tambah dokumen</b> lagi untuk bulan yang sama.</div>' +
+        '<div class="small muted">Status otomatis menyesuaikan saat No. PR / RO / SA diisi (tetap bisa dipilih manual). ' + (dua ? 'Isi dokumen per periode: <b>P1</b> = tgl 1–14, <b>P2</b> = tgl 15–akhir bulan. Kalau satu periode punya 2 nomor (mis. 2 SA), pisahkan dengan koma.' : 'Beberapa nomor dipisah koma.') + ' Nilai PR / RO / SA kosong = memakai nilai estimasi. Satu bulan boleh berisi beberapa dokumen — klik <b>+ Tambah dokumen</b> lagi untuk bulan yang sama.</div>' +
         '<div class="rk-mf">' + (!isNew ? '<button class="btn danger" data-rkm="del">Hapus bulan</button>' : '') + '<span class="spacer"></span><button class="btn" data-rkm="close">Batal</button><button class="btn primary" data-rkm="save">Simpan</button></div>', 'rk-per');
       var manual = false;
       ov.querySelector('#rkSt').addEventListener('change', function () { manual = true; });
