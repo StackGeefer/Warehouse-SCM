@@ -136,6 +136,21 @@
     }
     function docLabel(p) { return p.st === 'Sudah SA' ? (p.sa ? 'SA ' + p.sa.split(',')[0] : p.ro ? 'PO ' + p.ro.split(',')[0] : 'SA') : p.st === 'Sudah RO' ? (p.ro ? 'RO ' + p.ro.split(',')[0] : 'RO') : p.st === 'Sudah PR' ? (p.pr ? 'PR ' + p.pr.split(',')[0] : 'PR') : p.st === 'Tidak ada' ? 'Tidak ada' : p.st === 'Rencana' ? 'RENCANA' : 'BELUM PR'; }
     function autoStatus(p) { return p.sa ? 'Sudah SA' : p.ro ? 'Sudah RO' : p.pr ? 'Sudah PR' : null; }
+    // BBM: 2 periode per bulan (P1 tgl 1–15, P2 tgl 16–akhir) — dokumen disimpan di p.p1 / p.p2
+    var PP = ['p1', 'p2'];
+    function hasPer(p) { return !!(p && (p.p1 || p.p2)); }
+    function twoPer(l, p) { return !!(l && l.dua) || hasPer(p); }
+    function joinPer(p, k) { return PP.map(function (q) { return p[q] && p[q][k]; }).filter(Boolean).join(', '); }
+    function docTxt(p, k) { return hasPer(p) ? PP.map(function (q, i) { var v = p[q] && p[q][k]; return v ? 'P' + (i + 1) + ': ' + v : ''; }).filter(Boolean).join(' | ') : (p[k] || ''); }
+    function perCell(p, k, v, sa) {
+      var out = PP.map(function (q, i) {
+        var o = p[q] || {}, no = o[k], ex = sa ? [o.tgl ? esc(dmy(o.tgl)) : '', o.inv ? 'Inv ' + esc(o.inv) : ''].filter(Boolean).join(' · ') : '';
+        if (!no && !ex) return '';
+        return '<div class="rk-pp"><span class="rk-ppl">P' + (i + 1) + '</span><div>' + (no ? '<div class="mono rk-doc">' + esc(no).replace(/, /g, '<br>') + '</div>' : '') + (ex ? '<div class="small muted">' + ex + '</div>' : '') + '</div></div>';
+      }).join('');
+      if (!out && v == null) return '<span class="muted">—</span>';
+      return out + (v != null ? '<div class="small">' + rp(v) + '</div>' : '');
+    }
 
     // ---------- tampilan bersama ----------
     function tabs(active) {
@@ -189,10 +204,11 @@
           '<td class="nowrap"><b>' + esc(blnLbl(p.bln)) + '</b>' + (p.est ? '<div class="small muted">forecast</div>' : '') + '</td>' +
           '<td>' + stBadge(p.st) + '</td>' +
           '<td class="num"><b>' + rp(valOf(p)) + '</b>' + (bbm && p.qty ? '<div class="small muted">' + nf(p.qty) + ' L</div>' : '') + '</td>' +
+          (hasPer(p) ? '<td>' + perCell(p, 'pr', p.prV) + '</td><td>' + perCell(p, 'ro', p.roV) + '</td><td>' + perCell(p, 'sa', p.saV, 1) + '</td>' :
           '<td>' + docCell(p.pr, p.prV) + '</td>' +
           '<td>' + docCell(p.ro, p.roV) + '</td>' +
-          '<td>' + docCell(p.sa, p.saV, (p.saTgl ? esc(dmy(p.saTgl)) : '') + (p.inv ? (p.saTgl ? ' · ' : '') + 'Inv ' + esc(p.inv) : '')) + (!p.sa && p.saV == null && p.saTgl ? '<div class="small muted">' + esc(dmy(p.saTgl)) + '</div>' : '') + '</td>' +
-          '<td class="rk-ket">' + (p.desc ? '<b>' + esc(p.desc) + '</b>' + (p.ket ? '<br>' : '') : '') + esc(p.ket || '') + (p.gl && p.gl !== l.gl ? '<div class="small rk-glx">GL ' + esc(p.gl) + '</div>' : '') + '</td>' +
+          '<td>' + docCell(p.sa, p.saV, (p.saTgl ? esc(dmy(p.saTgl)) : '') + (p.inv ? (p.saTgl ? ' · ' : '') + 'Inv ' + esc(p.inv) : '')) + (!p.sa && p.saV == null && p.saTgl ? '<div class="small muted">' + esc(dmy(p.saTgl)) + '</div>' : '') + '</td>') +
+          '<td class="rk-ket">' + (p.desc ? '<b>' + esc(p.desc) + '</b>' + (p.ket ? '<br>' : '') : '') + esc(p.ket || '') + (hasPer(p) && docTxt(p, 'ket') ? '<div class="small muted">' + esc(docTxt(p, 'ket')) + '</div>' : '') + (p.gl && p.gl !== l.gl ? '<div class="small rk-glx">GL ' + esc(p.gl) + '</div>' : '') + '</td>' +
           (ed ? '<td class="c"><span class="rk-edit" title="Ubah">✎</span></td>' : '') + '</tr>';
       }).join('');
       return '<div class="card rk-line" id="rk-' + esc(l.id) + '">' +
@@ -251,8 +267,8 @@
       R.data.lines.forEach(function (l) {
         var prOpen = {}, roOpen = {}, belum = [];
         l.per.forEach(function (p) {
-          if (p.st === 'Sudah PR') { var k = p.pr || '(no. PR belum diisi)'; (prOpen[k] = prOpen[k] || []).push(p); }
-          else if (p.st === 'Sudah RO') { var k2 = p.ro || '(no. RO belum diisi)'; (roOpen[k2] = roOpen[k2] || []).push(p); }
+          if (p.st === 'Sudah PR') { var k = docTxt(p, 'pr') || '(no. PR belum diisi)'; (prOpen[k] = prOpen[k] || []).push(p); }
+          else if (p.st === 'Sudah RO') { var k2 = docTxt(p, 'ro') || '(no. RO belum diisi)'; (roOpen[k2] = roOpen[k2] || []).push(p); }
           else if (p.st === 'Belum PR' || p.st === 'Rencana') belum.push(p);
         });
         Object.keys(prOpen).forEach(function (k) { var ps = prOpen[k]; out.push({ t: 'pr', l: l, txt: 'Buat RO dari PR <b class="mono">' + esc(k) + '</b> — ' + ps.map(function (p) { return blnLbl(p.bln); }).join(', ') + ' (' + rp(ps.reduce(function (a, p) { return a + valOf(p); }, 0)) + ')' }); });
@@ -439,10 +455,24 @@
     function money(id, val) { return '<input class="input num" inputmode="decimal" id="' + id + '" value="' + esc(numStr(val, 0)) + '" placeholder="Rp">'; }
     function gv(id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }
 
+    function normDoc(v, k) { return (k === 'tgl' || k === 'ket') ? v : String(v || '').split(/[\s,;\/]+/).filter(Boolean).join(', '); }
+    function perForm(p) {
+      var blk = function (i) {
+        var o = p['p' + i] || {}, pre = 'rkP' + i;
+        return '<div class="rk-dg per p' + i + '"><b>Periode ' + i + ' <span class="muted">· tgl ' + (i === 1 ? '1–15' : '16–akhir') + '</span></b>' +
+          fld('No. PR', inp(pre + 'pr', o.pr, i === 1 ? 'mis. 200270670' : 'mis. 200270671')) +
+          fld('No. RO / PO', inp(pre + 'ro', o.ro, 'mis. 4300093162')) +
+          fld('No. GR / SA', inp(pre + 'sa', o.sa, 'mis. 5013350075')) +
+          '<div class="rk-fg2">' + fld('Tgl GR / SA', inp(pre + 'tgl', o.tgl, '', 'date')) + fld('No. Invoice', inp(pre + 'inv', o.inv, 'opsional')) + '</div>' +
+          fld('Catatan periode', inp(pre + 'ket', o.ket, 'mis. it.3')) + '</div>';
+      };
+      return '<div class="rk-docs rk-docs2">' + blk(1) + blk(2) + '</div>' +
+        '<div class="rk-fg rk-fg3">' + fld('Nilai PR bulan ini (Rp)', money('rkPrV', p.prV)) + fld('Nilai RO bulan ini (Rp)', money('rkRoV', p.roV)) + fld('Nilai GR / SA bulan ini (Rp)', money('rkSaV', p.saV)) + '</div>';
+    }
     function openPer(lineId, perId) {
       var l = lineById(R.data, lineId); if (!l) return;
       var p = perId ? l.per.filter(function (x) { return x.id === perId; })[0] : null;
-      var isNew = !p, bbm = l.grp === 'bbm';
+      var isNew = !p, bbm = l.grp === 'bbm', dua = twoPer(l, p);
       if (!p) {
         var last = l.per[l.per.length - 1], nb;
         if (last) { var y = +last.bln.slice(0, 4), m = +last.bln.slice(5, 7) + 1; if (m > 12) { m = 1; y++; } nb = y + '-' + ('0' + m).slice(-2); }
@@ -458,21 +488,21 @@
         (bbm ? fld('Qty (Liter)', '<input class="input num" inputmode="decimal" id="rkQty" value="' + esc(numStr(p.qty, 0)) + '">') : fld('Forecast?', '<select class="select" id="rkEst"><option value="">Tidak</option><option value="1"' + (p.est ? ' selected' : '') + '>Ya — estimasi</option></select>')) +
         '</div>' +
         '<div class="rk-fg">' + fld('Uraian dokumen (opsional)', inp('rkDesc', p.desc, 'mis. SP3 Physical Check Gudang Handak')) + fld('GL dokumen (kosong = GL item ' + esc(l.gl || '—') + ')', inp('rkGl', p.gl, 'mis. 6001016170')) + '</div>' +
-        '<div class="rk-docs">' +
+        (dua ? perForm(p) : '<div class="rk-docs">' +
         '<div class="rk-dg pr"><b>PR / Reservasi</b>' + fld('No. PR / Reservasi', inp('rkPr', p.pr, 'mis. 300657441')) + fld('Nilai PR (Rp)', money('rkPrV', p.prV)) + '</div>' +
         '<div class="rk-dg ro"><b>RO / PO</b>' + fld('No. RO', inp('rkRo', p.ro, 'mis. 3700385826')) + fld('Nilai RO (Rp)', money('rkRoV', p.roV)) + '</div>' +
         '<div class="rk-dg sa"><b>SA / GR / SP3</b>' + fld('No. SA / GR / SP3', inp('rkSa', p.sa, 'mis. 1004855675')) + fld('Nilai SA (Rp)', money('rkSaV', p.saV)) +
         fld('Tgl SA / dokumen', inp('rkSaTgl', p.saTgl, '', 'date')) + fld('No. Invoice', inp('rkInv', p.inv, 'opsional')) + '</div>' +
-        '</div>' +
+        '</div>') +
         fld('Keterangan', '<textarea class="input" id="rkKet" rows="2" placeholder="Catatan / tindak lanjut">' + esc(p.ket || '') + '</textarea>', 'full') +
-        '<div class="small muted">Status otomatis menyesuaikan saat No. PR / RO / SA diisi (tetap bisa dipilih manual). Beberapa nomor dipisah koma. Nilai PR / RO / SA kosong = memakai nilai estimasi. Satu bulan boleh berisi beberapa dokumen — klik <b>+ Tambah dokumen</b> lagi untuk bulan yang sama.</div>' +
+        '<div class="small muted">Status otomatis menyesuaikan saat No. PR / RO / SA diisi (tetap bisa dipilih manual). ' + (dua ? 'Isi dokumen per periode: <b>P1</b> = tgl 1–15, <b>P2</b> = tgl 16–akhir bulan. Kalau satu periode punya 2 nomor (mis. 2 SA), pisahkan dengan koma.' : 'Beberapa nomor dipisah koma.') + ' Nilai PR / RO / SA kosong = memakai nilai estimasi. Satu bulan boleh berisi beberapa dokumen — klik <b>+ Tambah dokumen</b> lagi untuk bulan yang sama.</div>' +
         '<div class="rk-mf">' + (!isNew ? '<button class="btn danger" data-rkm="del">Hapus bulan</button>' : '') + '<span class="spacer"></span><button class="btn" data-rkm="close">Batal</button><button class="btn primary" data-rkm="save">Simpan</button></div>', 'rk-per');
       var manual = false;
       ov.querySelector('#rkSt').addEventListener('change', function () { manual = true; });
-      ['rkPr', 'rkRo', 'rkSa'].forEach(function (id) {
+      (dua ? ['rkP1pr', 'rkP1ro', 'rkP1sa', 'rkP2pr', 'rkP2ro', 'rkP2sa'] : ['rkPr', 'rkRo', 'rkSa']).forEach(function (id) {
         ov.querySelector('#' + id).addEventListener('input', function () {
           if (manual) return;
-          var a = autoStatus({ pr: gv('rkPr'), ro: gv('rkRo'), sa: gv('rkSa') });
+          var a = dua ? autoStatus({ pr: gv('rkP1pr') || gv('rkP2pr'), ro: gv('rkP1ro') || gv('rkP2ro'), sa: gv('rkP1sa') || gv('rkP2sa') }) : autoStatus({ pr: gv('rkPr'), ro: gv('rkRo'), sa: gv('rkSa') });
           if (a) ov.querySelector('#rkSt').value = a;
         });
       });
@@ -496,16 +526,24 @@
           if (!/^\d{4}-\d{2}$/.test(bln)) { toast('Pilih bulan', true); return; }
           var np = {
             id: isNew ? uid('p') : p.id, bln: bln, st: gv('rkSt'), nilai: numIn(gv('rkNil')), desc: gv('rkDesc'), gl: gv('rkGl'),
-            pr: gv('rkPr'), prV: numIn(gv('rkPrV')), ro: gv('rkRo'), roV: numIn(gv('rkRoV')), sa: gv('rkSa'), saV: numIn(gv('rkSaV')),
-            saTgl: gv('rkSaTgl'), inv: gv('rkInv'), ket: gv('rkKet')
+            prV: numIn(gv('rkPrV')), roV: numIn(gv('rkRoV')), saV: numIn(gv('rkSaV')), ket: gv('rkKet')
           };
+          if (dua) {
+            PP.forEach(function (q, i) {
+              var o = {}, pre = 'rkP' + (i + 1);
+              ['pr', 'ro', 'sa', 'tgl', 'inv', 'ket'].forEach(function (k) { var v = normDoc(gv(pre + k), k); if (v) o[k] = v; });
+              if (Object.keys(o).length) np[q] = o;
+            });
+            np.pr = joinPer(np, 'pr'); np.ro = joinPer(np, 'ro'); np.sa = joinPer(np, 'sa'); np.inv = joinPer(np, 'inv');
+            np.saTgl = PP.map(function (q) { return np[q] && np[q].tgl; }).filter(Boolean).sort().pop() || '';
+          } else { np.pr = gv('rkPr'); np.ro = gv('rkRo'); np.sa = gv('rkSa'); np.saTgl = gv('rkSaTgl'); np.inv = gv('rkInv'); }
           if (bbm) np.qty = numIn(gv('rkQty')); else if (gv('rkEst')) np.est = 1;
           if (bbm && p.est && np.st !== 'Sudah SA') np.est = 1;
           if (np.gl === l.gl) np.gl = '';
           Object.keys(np).forEach(function (k) { if (np[k] === '' || np[k] == null) delete np[k]; });
           b.disabled = true; b.textContent = 'Menyimpan…';
           try {
-            await save(l.nama + ' ' + blnLbl(bln) + ': ' + np.st + (np.sa ? ' SA ' + np.sa : np.ro ? ' RO ' + np.ro : np.pr ? ' PR ' + np.pr : ''), function (cur) {
+            await save(l.nama + ' ' + blnLbl(bln) + ': ' + np.st + (np.sa ? ' SA ' + docTxt(np, 'sa') : np.ro ? ' RO ' + docTxt(np, 'ro') : np.pr ? ' PR ' + docTxt(np, 'pr') : ''), function (cur) {
               var x = lineById(cur, l.id); if (!x) throw new Error('Item tidak ditemukan');
               x.per = x.per.filter(function (q) { return q.id !== p.id; });
               np.by = me(); np.at = new Date().toISOString();
@@ -533,6 +571,7 @@
         fld('Vendor', inp('rlVen', l.vendor, 'opsional')) +
         fld('Nilai per bulan (Rp)', money('rlNil', l.nilai)) +
         fld('Kontrak berakhir', inp('rlAkhir', l.akhir, '', 'date')) +
+        (l.grp === 'bbm' ? fld('Dokumen per bulan', '<select class="select" id="rlDua"><option value="">1 dokumen</option><option value="1"' + (l.dua ? ' selected' : '') + '>2 periode (P1 & P2)</option></select>') : '') +
         fld('Program RK terkait', inp('rlRk', (l.rk || []).join(', '), 'mis. Sewa Crane, Sewa Truck Tronton'), 'full') +
         fld('Catatan', '<textarea class="input" id="rlKet" rows="2">' + esc(l.ket || '') + '</textarea>', 'full') +
         '</div>' +
@@ -560,6 +599,7 @@
           var nama = gv('rlNama'); if (!nama) { toast('Isi nama item', true); return; }
           var gl = gv('rlGl') === '__other' ? gv('rlGl2') : gv('rlGl');
           var info = { nama: nama, gl: gl, cc: gv('rlCc'), oa: gv('rlOa'), vendor: gv('rlVen'), nilai: numIn(gv('rlNil')), akhir: gv('rlAkhir'), rk: gv('rlRk') ? gv('rlRk').split(/\s*,\s*/).filter(Boolean) : [], ket: gv('rlKet') };
+          if (l.grp === 'bbm') info.dua = gv('rlDua') ? 1 : undefined;
           b.disabled = true;
           try {
             await save((isNew ? 'tambah item ' : 'ubah info ') + nama, function (cur) {
@@ -674,7 +714,7 @@
       head(w2, [['Kelompok', 14], ['Item RK', 30], ['GL', 12], ['Cost Center', 12], ['No. OA', 12], ['Vendor', 24], ['Bulan', 10], ['Status', 11], ['Nilai (Rp)', 16], ['Qty (L)', 10], ['No. PR / Reservasi', 22], ['Nilai PR', 15], ['No. RO / PO', 24], ['Nilai RO', 15], ['No. SA / GR / SP3', 26], ['Nilai SA', 15], ['Tgl SA / dok', 11], ['No. Invoice', 13], ['Uraian', 40], ['Keterangan', 60], ['GL dokumen', 12], ['Diubah oleh', 14]]);
       d.lines.forEach(function (l) {
         (l.per.length ? l.per : [{}]).forEach(function (p) {
-          var r = w2.addRow([GRP[l.grp] || l.grp, l.nama, l.gl, l.cc, l.oa, l.vendor, p.bln ? blnLbl(p.bln) : '', p.st || '', p.bln ? valOf(p) : null, p.qty, p.pr, p.prV, p.ro, p.roV, p.sa, p.saV, p.saTgl, p.inv, p.desc, p.ket, p.gl || l.gl, p.by]);
+          var r = w2.addRow([GRP[l.grp] || l.grp, l.nama, l.gl, l.cc, l.oa, l.vendor, p.bln ? blnLbl(p.bln) : '', p.st || '', p.bln ? valOf(p) : null, p.qty, docTxt(p, 'pr'), p.prV, docTxt(p, 'ro'), p.roV, docTxt(p, 'sa'), p.saV, hasPer(p) ? docTxt(p, 'tgl') : p.saTgl, docTxt(p, 'inv'), p.desc, p.ket, p.gl || l.gl, p.by]);
           if (STF[p.st]) r.getCell(8).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: STF[p.st] } };
           r.alignment = { vertical: 'top', wrapText: true };
         });
