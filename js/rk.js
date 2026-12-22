@@ -146,7 +146,7 @@
       Object.keys(m).forEach(function (k) { var a = m[k]; a.p = a.items[0]; a.ket = a.items.map(function (x) { return [x.desc, x.ket].filter(Boolean).join(' — '); }).filter(Boolean).join('\n'); });
       return m;
     }
-    function docLabel(p) { return p.st === 'Sudah SA' ? (p.sa ? 'SA ' + p.sa.split(',')[0] : p.ro ? 'PO ' + p.ro.split(',')[0] : 'SA') : p.st === 'Sudah RO' ? (p.ro ? 'RO ' + p.ro.split(',')[0] : 'RO') : p.st === 'Sudah PR' ? (p.pr ? 'PR ' + p.pr.split(',')[0] : 'PR') : p.st === 'Tidak ada' ? 'Tidak ada' : p.st === 'Rencana' ? 'RENCANA' : 'BELUM PR'; }
+    function docLabel(p) { return p.st === 'Sudah SA' ? (p.sa ? (/^\d/.test(p.sa) ? 'SA ' : '') + p.sa.split(',')[0] : p.ro ? 'PO ' + p.ro.split(',')[0] : 'SA') : p.st === 'Sudah RO' ? (p.ro ? 'RO ' + p.ro.split(',')[0] : 'RO') : p.st === 'Sudah PR' ? (p.pr ? 'PR ' + p.pr.split(',')[0] : 'PR') : p.st === 'Tidak ada' ? 'Tidak ada' : p.st === 'Rencana' ? 'RENCANA' : 'BELUM PR'; }
     function autoStatus(p) { return p.sa ? 'Sudah SA' : p.ro ? 'Sudah RO' : p.pr ? 'Sudah PR' : null; }
     function autoStatus2(a, b) { var s = [autoStatus(a), autoStatus(b)].filter(Boolean); return s.sort(function (x, y) { return ST_ORD[x] - ST_ORD[y]; })[0] || null; }
     // BBM: 2 periode per bulan (P1 tgl 1–14, P2 tgl 15–akhir bulan) — dokumen disimpan di p.p1 / p.p2
@@ -348,16 +348,16 @@
     function traceHtml() {
       var T = R.data.trace;
       if (!T || !T.rows || !T.rows.length) return '';
-      var t = { mon: 0, usd: 0, rp: 0 };
+      var t = { mon: 0, usd: 0, rp: 0, ram: 0 }, hasRam = T.rows.some(function (r) { return r.ram; });
       return '<div class="card rk-rk rk-trace"><div class="rk-sec-h"><h3>' + esc(T.judul || 'Trace anggaran di SAP') + '</h3><span class="small muted">' + esc(T.sumber || '') + '</span></div>' +
-        '<div class="table-wrap"><table class="grid"><thead><tr><th>Program Kerja</th><th class="num">Laporan bulanan (USD)</th><th class="num">Ditemukan di SAP (USD)</th><th class="num">SAP (Rp)</th><th class="num">Selisih SAP − Laporan (USD)</th><th>Catatan</th></tr></thead><tbody>' +
+        '<div class="table-wrap"><table class="grid"><thead><tr><th>Program Kerja</th><th class="num">Laporan bulanan (USD)</th><th class="num">Ditemukan di SAP (USD)</th><th class="num">SAP (Rp)</th><th class="num">Selisih SAP − Laporan (USD)</th>' + (hasRam ? '<th class="num">Pembelian RAM (USD)</th><th class="num">Total realisasi (USD)</th>' : '') + '<th>Catatan</th></tr></thead><tbody>' +
         T.rows.map(function (r) {
-          t.mon += r.mon || 0; t.usd += r.usd || 0; t.rp += r.rp || 0;
+          t.mon += r.mon || 0; t.usd += r.usd || 0; t.rp += r.rp || 0; t.ram += r.ram || 0;
           var sel = (r.usd || 0) - (r.mon || 0), ln = R.data.lines.filter(function (l) { return l.rk && l.rk.indexOf(r.prog) >= 0; })[0];
           return '<tr><td><b>' + (ln ? '<a href="#rk-' + esc(ln.id) + '" data-rk="goto" data-line="' + esc(ln.id) + '">' + esc(r.prog) + '</a>' : esc(r.prog)) + '</b></td><td class="num">' + nf(r.mon, 2) + '</td><td class="num"><b>' + nf(r.usd, 2) + '</b></td><td class="num">' + rp(r.rp) + '</td>' +
-            '<td class="num ' + (sel < 0 ? 'rk-neg' : sel > 0 ? 'rk-pos' : '') + '"><b>' + (sel > 0 ? '+' : '') + nf(sel, 2) + '</b></td><td class="small rk-ket">' + esc(r.ket || '') + '</td></tr>';
+            '<td class="num ' + (sel < 0 ? 'rk-neg' : sel > 0 ? 'rk-pos' : '') + '"><b>' + (sel > 0 ? '+' : '') + nf(sel, 2) + '</b></td>' + (hasRam ? '<td class="num">' + (r.ram ? nf(r.ram, 2) : '—') + '</td><td class="num"><b>' + nf((r.usd || 0) + (r.ram || 0), 2) + '</b></td>' : '') + '<td class="small rk-ket">' + esc(r.ket || '') + '</td></tr>';
         }).join('') +
-        '<tr class="total"><td>Total</td><td class="num">' + nf(t.mon, 2) + '</td><td class="num">' + nf(t.usd, 2) + '</td><td class="num">' + rp(t.rp) + '</td><td class="num">' + nf(t.usd - t.mon, 2) + '</td><td></td></tr></tbody></table></div>' +
+        '<tr class="total"><td>Total</td><td class="num">' + nf(t.mon, 2) + '</td><td class="num">' + nf(t.usd, 2) + '</td><td class="num">' + rp(t.rp) + '</td><td class="num">' + nf(t.usd - t.mon, 2) + '</td>' + (hasRam ? '<td class="num">' + nf(t.ram, 2) + '</td><td class="num">' + nf(t.usd + t.ram, 2) + '</td>' : '') + '<td></td></tr></tbody></table></div>' +
         (T.notes && T.notes.length ? '<ul class="small rk-tnotes">' + T.notes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul>' : '') + '</div>';
     }
     function rkTable() {
