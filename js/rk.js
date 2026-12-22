@@ -79,7 +79,10 @@
       return R.data;
     }
     function lineById(d, id) { return (d.lines || []).filter(function (l) { return l.id === id; })[0]; }
-    function glOf(code) { return ((R.data && R.data.gls) || []).filter(function (g) { return g.gl === code; })[0]; }
+    // anggaran dibaca per GL + Cost Center (satu GL bisa punya beberapa funds center, mis. 6000001152 di BS114110 & BS114114)
+    function glOf(code, cc) { var a = ((R.data && R.data.gls) || []).filter(function (g) { return g.gl === code; }); return (cc && a.filter(function (g) { return g.cc === cc; })[0]) || a[0]; }
+    function glKey(g) { return g.gl + '|' + (g.cc || ''); }
+    function lineKey(l) { return glKey(glOf(l.gl, l.cc) || l); }
 
     // ---------- hitung ----------
     function valOf(p) {
@@ -175,7 +178,7 @@
       return '<div class="card rk-gl ' + (neg ? 'neg' : 'pos') + '">' +
         '<div class="rk-gl-h"><div><div class="rk-gl-code">GL ' + esc(g.gl) + '</div><div class="rk-gl-name">' + esc(g.nama || '') + '</div>' +
         '<div class="small muted">CC / Funds Ctr <b>' + esc(g.cc || '—') + '</b>' + (g.ccNama ? ' · ' + esc(g.ccNama) : '') + '</div></div>' +
-        (canEdit() ? '<button class="btn sm ghost" data-rk="gl" data-gl="' + esc(g.gl) + '" title="Update anggaran">Update</button>' : '') + '</div>' +
+        (canEdit() ? '<button class="btn sm ghost" data-rk="gl" data-gl="' + esc(g.gl) + '" data-cc="' + esc(g.cc || '') + '" title="Update anggaran">Update</button>' : '') + '</div>' +
         '<div class="rk-gl-rows">' +
         '<div><span>Available SAP</span><b>' + usd(g.avail) + '</b><small>' + (g.asOf ? 'per ' + esc(dmy(g.asOf)) : '') + '</small></div>' +
         '<div><span>' + (s.nc ? (s.belum ? 'Belum PR + PO tanpa commitment' : 'Kebutuhan PO tanpa commitment') : 'Belum PR') + '</span><b>' + rp(s.butuh) + '</b><small>≈ ' + usd(s.butuhUsd) + ' · kurs ' + nf(s.kurs) + (s.nc ? ' · belum memotong Available' : '') + '</small></div>' +
@@ -190,7 +193,7 @@
       return (no ? '<div class="mono rk-doc">' + esc(no).replace(/, /g, '<br>') + '</div>' : '') + (v != null ? '<div class="small">' + rp(v) + '</div>' : '') + (extra ? '<div class="small muted">' + extra + '</div>' : '');
     }
     function lineCard(l) {
-      var s = lineSum(l), g = glOf(l.gl), ed = canEdit(), bbm = l.grp === 'bbm';
+      var s = lineSum(l), g = glOf(l.gl, l.cc), ed = canEdit(), bbm = l.grp === 'bbm';
       var meta = [];
       meta.push('<span class="rk-chip gl">GL <b>' + esc(l.gl || '—') + '</b>' + (g ? ' · ' + esc(g.nama) : '') + '</span>');
       meta.push('<span class="rk-chip">CC <b>' + esc(l.cc || '—') + '</b></span>');
@@ -302,7 +305,7 @@
         '<div class="kpi"><div class="k">Belum PR</div><div class="v warn">' + jt(totS.butuh) + '</div><div class="s">butuh anggaran</div></div>' +
         '<div class="kpi' + (kurang.length ? ' bad' : '') + '"><div class="k">GL kurang anggaran</div><div class="v' + (kurang.length ? ' bad' : ' ok') + '">' + kurang.length + ' / ' + d.gls.length + '</div><div class="s">' + (kurang.length ? kurang.map(function (x) { return x[0].gl; }).join(', ') : 'semua cukup') + '</div></div>' +
         '</div>' +
-        '<div class="rk-sec-h"><h3>Anggaran per GL</h3><span class="small muted">Sisa = Available SAP (USD) − kebutuhan Belum PR. Anggaran tidak bisa saling menutup antar GL.</span></div>' +
+        '<div class="rk-sec-h"><h3>Anggaran per GL</h3><span class="small muted">Sisa = Available SAP (USD) − kebutuhan Belum PR. Anggaran tidak bisa saling menutup antar GL maupun antar Cost Center.</span></div>' +
         '<div class="rk-gls">' + d.gls.map(glCard).join('') + '</div>' +
         petaHtml(kon.concat(lain), 'Peta Status Kontrak Sewa & RK — per bulan') +
         petaHtml(bbm, 'Peta Status BBM & Pelumas — per bulan') +
@@ -317,9 +320,9 @@
     }
     function pageKontrak() {
       var d = R.data, kon = d.lines.filter(function (l) { return l.grp === 'kontrak'; });
-      var gls = {}; kon.forEach(function (l) { if (l.gl) gls[l.gl] = 1; });
+      var gls = {}; kon.forEach(function (l) { if (l.gl) gls[lineKey(l)] = 1; });
       return toolbar(canEdit() ? '<button class="btn sm primary" data-rk="line-new" data-grp="kontrak">+ Tambah kontrak</button>' : '') +
-        '<div class="rk-gls">' + d.gls.filter(function (g) { return gls[g.gl]; }).map(glCard).join('') + '</div>' +
+        '<div class="rk-gls">' + d.gls.filter(function (g) { return gls[glKey(g)]; }).map(glCard).join('') + '</div>' +
         petaHtml(kon, 'Peta Status per Bulan') +
         actionsHtml(function (x) { return x.l.grp === 'kontrak'; }, 'Tindak lanjut kontrak') +
         kon.map(lineCard).join('');
@@ -388,16 +391,16 @@
     }
     function pageBbm() {
       var d = R.data, bbm = d.lines.filter(function (l) { return l.grp === 'bbm'; }), a = d.asumsi || {}, ed = canEdit();
-      var gls = []; bbm.forEach(function (l) { if (gls.indexOf(l.gl) < 0) gls.push(l.gl); });
+      var gls = []; bbm.forEach(function (l) { if (gls.indexOf(lineKey(l)) < 0) gls.push(lineKey(l)); });
       var ms = months(bbm);
       // ringkasan seperti sheet "Ringkasan" Excel forecast
       var sum = '<div class="card rk-peta"><div class="rk-sec-h"><h3>Rekap &amp; Forecast Anggaran BBM Jan–Des 2026 (Rp)</h3>' + legend() + '</div><div class="table-wrap"><table class="grid rk-bbmt"><thead><tr><th>Uraian</th><th>CC</th>' +
         ms.map(function (m) { return '<th class="num">' + esc(blnLbl(m)) + '</th>'; }).join('') + '<th class="num">Total</th><th class="num">Sudah PR / RO / SA</th><th class="num">Belum PR</th></tr></thead><tbody>';
       var grand = { m: {}, t: 0, done: 0, ren: 0, bel: 0 };
-      gls.forEach(function (gl, gi) {
-        var g = glOf(gl) || { gl: gl }, sub = { m: {}, t: 0, done: 0, ren: 0, bel: 0 };
+      gls.forEach(function (key, gi) {
+        var gl = key.split('|')[0], g = glOf(gl, key.split('|')[1]) || { gl: gl }, sub = { m: {}, t: 0, done: 0, ren: 0, bel: 0 };
         sum += '<tr class="group"><td colspan="' + (ms.length + 5) + '">' + String.fromCharCode(65 + gi) + '. GL ' + esc(gl) + ' ' + esc(g.nama || '') + ' · ' + esc(g.cc || '') + '</td></tr>';
-        bbm.filter(function (l) { return l.gl === gl; }).forEach(function (l) {
+        bbm.filter(function (l) { return lineKey(l) === key; }).forEach(function (l) {
           var by = byMonth(l), t = 0, done = 0, ren = 0, bel = 0;
           l.per.forEach(function (p) { var v = valOf(p); t += v; if (p.st === 'Rencana') ren += v; else if (p.st === 'Belum PR') bel += v; else if (p.st !== 'Tidak ada') done += v; });
           ms.forEach(function (m) { var v = by[m] ? by[m].val : 0; sub.m[m] = (sub.m[m] || 0) + v; });
@@ -415,7 +418,7 @@
         [['Kurs dipakai', a.kurs ? 'Rp ' + nf(a.kurs) + ' / USD' : '—'], ['Kurs lama (budget)', a.kursLama ? 'Rp ' + nf(a.kursLama) : '—'], ['Biosolar Des', a.bio ? 'Rp ' + nf(a.bio, 2) + ' / L' : '—'], ['Pertalite Des', a.pert ? 'Rp ' + nf(a.pert, 2) + ' / L' : '—'], ['Handling Fee Des', a.hf ? 'Rp ' + nf(a.hf) + ' / L' : '—']]
           .map(function (x) { return '<div><span>' + x[0] + '</span><b>' + x[1] + '</b></div>'; }).join('') + '</div></div>';
       return toolbar() +
-        '<div class="rk-gls">' + gls.map(function (gl) { var g = glOf(gl); return g ? glCard(g) : ''; }).join('') + '</div>' +
+        '<div class="rk-gls">' + gls.map(function (key) { var g = glOf(key.split('|')[0], key.split('|')[1]); return g ? glCard(g) : ''; }).join('') + '</div>' +
         asum + sum + literHtml() +
         actionsHtml(function (x) { return x.l.grp === 'bbm'; }, 'Tindak lanjut BBM') +
         '<div class="rk-sec-h"><h3>Rincian per kategori — PR / RO / SA</h3></div>' +
@@ -562,7 +565,7 @@
       var l = lineId ? lineById(R.data, lineId) : { grp: grp, nama: '', gl: '', cc: '', oa: '', vendor: '', rk: [], per: [] };
       if (!l) return;
       var isNew = !lineId;
-      var glOpts = '<option value="">— pilih / ketik GL —</option>' + R.data.gls.map(function (g) { return '<option value="' + esc(g.gl) + '"' + (g.gl === l.gl ? ' selected' : '') + '>' + esc(g.gl + ' · ' + g.nama + ' (' + g.cc + ')') + '</option>'; }).join('') + '<option value="__other"' + (l.gl && !glOf(l.gl) ? ' selected' : '') + '>GL lain…</option>';
+      var glOpts = '<option value="">— pilih / ketik GL —</option>' + R.data.gls.map(function (g) { return '<option value="' + esc(glKey(g)) + '"' + (g === glOf(l.gl, l.cc) ? ' selected' : '') + '>' + esc(g.gl + ' · ' + g.nama + ' (' + g.cc + ')') + '</option>'; }).join('') + '<option value="__other"' + (l.gl && !glOf(l.gl) ? ' selected' : '') + '>GL lain…</option>';
       var ov = modal(
         '<div class="rk-mh"><div><div class="small muted">' + esc(GRP[l.grp] || '') + '</div><h3>' + (isNew ? 'Tambah item' : 'Ubah info — ' + esc(l.nama)) + '</h3></div><button class="icon-btn" data-rkm="close">✕</button></div>' +
         '<div class="rk-fg">' +
@@ -582,7 +585,8 @@
       ov.querySelector('#rlGl').addEventListener('change', function () {
         var other = this.value === '__other';
         ov.querySelector('.rl-gl2').classList.toggle('hidden', !other);
-        var g = glOf(this.value); if (g && !gv('rlCc')) ov.querySelector('#rlCc').value = g.cc || '';
+        var v = this.value.split('|'), g = glOf(v[0], v[1]), cc = gv('rlCc');
+        if (g && (!cc || R.data.gls.some(function (x) { return x.cc === cc; }))) ov.querySelector('#rlCc').value = g.cc || '';
       });
       ov.addEventListener('click', async function (e) {
         var b = e.target.closest('[data-rkm]'); if (!b) return;
@@ -600,7 +604,7 @@
         }
         if (a === 'save') {
           var nama = gv('rlNama'); if (!nama) { toast('Isi nama item', true); return; }
-          var gl = gv('rlGl') === '__other' ? gv('rlGl2') : gv('rlGl');
+          var gl = gv('rlGl') === '__other' ? gv('rlGl2') : gv('rlGl').split('|')[0];
           var info = { nama: nama, gl: gl, cc: gv('rlCc'), oa: gv('rlOa'), vendor: gv('rlVen'), nilai: numIn(gv('rlNil')), akhir: gv('rlAkhir'), rk: gv('rlRk') ? gv('rlRk').split(/\s*,\s*/).filter(Boolean) : [], ket: gv('rlKet') };
           if (l.grp === 'bbm') info.dua = gv('rlDua') ? 1 : undefined;
           b.disabled = true;
@@ -615,8 +619,8 @@
       });
     }
 
-    function openGl(code) {
-      var g = glOf(code); if (!g) return;
+    function openGl(code, cc) {
+      var g = glOf(code, cc); if (!g) return;
       var ov = modal(
         '<div class="rk-mh"><div><div class="small muted">Anggaran SAP (FMRP_RW_BUDCON)</div><h3>GL ' + esc(g.gl) + ' — ' + esc(g.nama) + '</h3></div><button class="icon-btn" data-rkm="close">✕</button></div>' +
         '<div class="rk-fg">' +
@@ -636,7 +640,7 @@
         };
         b.disabled = true;
         try {
-          await save('anggaran GL ' + g.gl + ' available ' + numStr(info.avail, 2) + ' USD', function (cur) { var x = cur.gls.filter(function (q) { return q.gl === g.gl; })[0]; if (x) Object.assign(x, info); });
+          await save('anggaran GL ' + g.gl + ' ' + (g.cc || '') + ' available ' + numStr(info.avail, 2) + ' USD', function (cur) { var x = cur.gls.filter(function (q) { return q.gl === g.gl && q.cc === g.cc; })[0]; if (x) Object.assign(x, info); });
           closeModal(); toast('Anggaran GL ' + g.gl + ' diperbarui'); rerender();
         } catch (err) { b.disabled = false; toast(err.message, true); }
       });
@@ -773,7 +777,7 @@
         else if (a === 'per-new') openPer(b.getAttribute('data-line'), null);
         else if (a === 'line') openLine(b.getAttribute('data-line'));
         else if (a === 'line-new') openLine(null, b.getAttribute('data-grp'));
-        else if (a === 'gl') openGl(b.getAttribute('data-gl'));
+        else if (a === 'gl') openGl(b.getAttribute('data-gl'), b.getAttribute('data-cc'));
         else if (a === 'asumsi') openAsumsi();
         else if (a === 'liter') openLiter();
         else if (a === 'rkrow') openRkRow(+b.getAttribute('data-i'));
