@@ -1442,6 +1442,7 @@ tr.user-row:hover .drag-h { color: var(--brand); }
 .rk-glx { color: var(--brand); font-weight: 600; margin-top: 3px; }
 .grid td.rk-neg { color: var(--bad); } .grid td.rk-pos { color: var(--ok); }
 .rk-trace .rk-ket { min-width: 260px; white-space: normal; }
+.rk-trace .grid th { white-space: normal; vertical-align: bottom; } .rk-trace .grid td.num { white-space: nowrap; } .rk-trace .grid th, .rk-trace .grid td { padding-left: 8px; padding-right: 8px; }
 .rk-trace a { color: inherit; } .rk-trace a:hover { color: var(--brand); }
 .rk-tnotes { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 4px; color: var(--ink-2); }
 .rk-src { font-size: 10.5px; padding: 1px 6px; vertical-align: middle; cursor: help; }
