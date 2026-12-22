@@ -62,8 +62,7 @@
       d.asumsi = d.asumsi || {}; d.liter = d.liter || {};
       // status "Rencana" tidak dipakai lagi → dianggap Belum PR
       d.lines.forEach(function (l) { (l.per || []).forEach(function (p) { if (p.st === 'Rencana') p.st = 'Belum PR'; }); });
-      var p2 = function (p) { return p.p2 && !p.p1 ? 1 : 0; }; // baris khusus periode 2 selalu di bawah periode 1
-      d.lines.forEach(function (l) { l.per = (l.per || []).sort(function (a, b) { return a.bln.localeCompare(b.bln) || (l.dua ? p2(a) - p2(b) : 0) || String(a.saTgl || '').localeCompare(String(b.saTgl || '')); }); });
+      d.lines.forEach(function (l) { l.per = (l.per || []).sort(function (a, b) { return a.bln.localeCompare(b.bln) || String(a.saTgl || '').localeCompare(String(b.saTgl || '')); }); });
       return d;
     }
     async function save(what, mutate) {
@@ -92,13 +91,19 @@
       if (p.st === 'Tidak ada') return 0;
       return p.nilai || 0;
     }
+    // BBM 2 periode: kalau baru satu periode yang punya PR / RO / SA, sisa (nilai sebulan − nilai dokumen) = kebutuhan periode lain yang BELUM PR
+    function kosong(p) { var e = hasPer(p) ? PP.filter(function (q) { var o = p[q] || {}; return !(o.pr || o.ro || o.sa); }) : []; return e.length === 1 ? e[0] : ''; }
+    function restOf(p) {
+      if (['Sudah PR', 'Sudah RO', 'Sudah SA'].indexOf(p.st) < 0 || !kosong(p)) return 0;
+      var r = (p.nilai || 0) - valOf(p); return r > 1 ? r : 0;
+    }
     function lineSum(l) {
       var o = { sa: 0, ro: 0, pr: 0, butuh: 0, total: 0 };
       (l.per || []).forEach(function (p) {
         var v = valOf(p);
         if (p.st === 'Sudah SA') o.sa += v; else if (p.st === 'Sudah RO') o.ro += v; else if (p.st === 'Sudah PR') o.pr += v;
         else if (p.st === 'Belum PR' || p.st === 'Rencana') o.butuh += v;
-        o.total += v;
+        var rs = restOf(p); o.butuh += rs; o.total += v + rs;
       });
       return o;
     }
@@ -110,7 +115,8 @@
         o.lines.push(l);
         l.per.forEach(function (p) {
           if ((p.gl || l.gl) !== g.gl) return;
-          var v = valOf(p);
+          var v = valOf(p), rs = restOf(p);
+          o.belum += rs; o.butuh += rs;
           if (p.st === 'Belum PR') { o.belum += v; o.butuh += v; }
           else if (p.st === 'Rencana') { o.rencana += v; o.butuh += v; }
           else if (p.st === 'Sudah SA') o.sa += v;
@@ -127,13 +133,14 @@
     }
     // gabung beberapa dokumen dalam satu bulan → satu sel (status paling awal, nilai dijumlah)
     var ST_ORD = { 'Belum PR': 0, 'Rencana': 1, 'Sudah PR': 2, 'Sudah RO': 3, 'Sudah SA': 4, 'Tidak ada': 5 };
-    function pick(a) { return a.items.filter(function (x) { return x.st === a.st; })[0] || a.p; }
+    function pick(a) { return a.items.filter(function (x) { return x.st === a.st || (a.rest && restOf(x)); })[0] || a.p; }
     function byMonth(l) {
       var m = {};
       l.per.forEach(function (p) {
         var a = m[p.bln];
         if (!a) a = m[p.bln] = { bln: p.bln, st: p.st, val: 0, items: [], est: p.est };
-        a.items.push(p); a.val += valOf(p); if (p.est) a.est = 1;
+        var rs = restOf(p);
+        a.items.push(p); a.val += valOf(p) + rs; if (p.est || rs) a.est = 1; if (rs) { a.rest = (a.rest || 0) + rs; a.st = 'Belum PR'; }
         if ((ST_ORD[p.st] == null ? 9 : ST_ORD[p.st]) < (ST_ORD[a.st] == null ? 9 : ST_ORD[a.st])) a.st = p.st;
       });
       Object.keys(m).forEach(function (k) { var a = m[k]; a.p = a.items[0]; a.ket = a.items.map(function (x) { return [x.desc, x.ket].filter(Boolean).join(' — '); }).filter(Boolean).join('\n'); });
@@ -141,6 +148,7 @@
     }
     function docLabel(p) { return p.st === 'Sudah SA' ? (p.sa ? 'SA ' + p.sa.split(',')[0] : p.ro ? 'PO ' + p.ro.split(',')[0] : 'SA') : p.st === 'Sudah RO' ? (p.ro ? 'RO ' + p.ro.split(',')[0] : 'RO') : p.st === 'Sudah PR' ? (p.pr ? 'PR ' + p.pr.split(',')[0] : 'PR') : p.st === 'Tidak ada' ? 'Tidak ada' : p.st === 'Rencana' ? 'RENCANA' : 'BELUM PR'; }
     function autoStatus(p) { return p.sa ? 'Sudah SA' : p.ro ? 'Sudah RO' : p.pr ? 'Sudah PR' : null; }
+    function autoStatus2(a, b) { var s = [autoStatus(a), autoStatus(b)].filter(Boolean); return s.sort(function (x, y) { return ST_ORD[x] - ST_ORD[y]; })[0] || null; }
     // BBM: 2 periode per bulan (P1 tgl 1–14, P2 tgl 15–akhir bulan) — dokumen disimpan di p.p1 / p.p2
     var PP = ['p1', 'p2'];
     function hasPer(p) { return !!(p && (p.p1 || p.p2)); }
@@ -205,10 +213,11 @@
       if (l.akhir) meta.push('<span class="rk-chip">Kontrak s/d <b>' + esc(dmy(l.akhir)) + '</b></span>');
       if (l.rk && l.rk.length) meta.push('<span class="rk-chip muted">RK: ' + esc(l.rk.join(', ')) + '</span>');
       var rows = l.per.map(function (p) {
+        var rs = restOf(p);
         return '<tr' + (ed ? ' class="clickable" data-rk="per" data-line="' + esc(l.id) + '" data-per="' + esc(p.id) + '"' : '') + '>' +
           '<td class="nowrap"><b>' + esc(blnLbl(p.bln)) + '</b>' + (p.est ? '<div class="small muted">forecast</div>' : '') + '</td>' +
-          '<td>' + stBadge(p.st) + '</td>' +
-          '<td class="num"><b>' + rp(valOf(p)) + '</b>' + (bbm && p.qty ? '<div class="small muted">' + nf(p.qty) + ' L</div>' : '') + '</td>' +
+          '<td>' + stBadge(p.st) + (rs ? '<div class="rk-rest">' + stBadge('Belum PR') + ' ' + kosong(p).toUpperCase() + '</div>' : '') + '</td>' +
+          '<td class="num"><b>' + rp(valOf(p) + rs) + '</b>' + (rs ? '<div class="small rk-neg">' + kosong(p).toUpperCase() + ' belum PR ' + rp(rs) + '</div>' : '') + (bbm && p.qty ? '<div class="small muted">' + nf(p.qty) + ' L</div>' : '') + '</td>' +
           (hasPer(p) ? '<td>' + perCell(p, 'pr', p.prV) + '</td><td>' + perCell(p, 'ro', p.roV) + '</td><td>' + perCell(p, 'sa', p.saV, 1) + '</td>' :
           '<td>' + docCell(p.pr, p.prV) + '</td>' +
           '<td>' + docCell(p.ro, p.roV) + '</td>' +
@@ -261,7 +270,7 @@
               var a = by[m];
               if (!a) return '<td></td>';
               var n = a.items.length, p = pick(a);
-              var doc = n > 1 ? n + ' dokumen' : docLabel(p);
+              var doc = n > 1 ? n + ' dokumen' : restOf(p) ? kosong(p).toUpperCase() + ' BELUM PR' : docLabel(p);
               var act = ed ? ' data-rk="per" data-line="' + esc(l.id) + '" data-per="' + esc(p.id) + '"' : n > 1 ? ' data-rk="goto" data-line="' + esc(l.id) + '" data-href="' + (l.grp === 'bbm' ? '#/bbm' : '#/rk/' + (l.grp === 'kontrak' ? 'kontrak' : 'lain')) + '"' : '';
               return '<td class="rk-mc ' + ST_CLS[a.st] + (act ? ' clickable' : '') + '"' + act + ' title="' + esc((ed ? 'Klik untuk isi / ubah\n' : '') + blnLong(m) + ' — ' + a.st + (a.ket ? '\n' + a.ket : '')) + '"><div class="mono">' + esc(doc) + '</div><b>' + (a.st === 'Tidak ada' ? '' : (a.st === 'Belum PR' || a.est ? 'est. ' : '') + jt(a.val)) + '</b></td>';
             }).join('') + '</tr>';
@@ -274,11 +283,12 @@
         l.per.forEach(function (p) {
           if (p.st === 'Sudah PR') { var k = docTxt(p, 'pr') || '(no. PR belum diisi)'; (prOpen[k] = prOpen[k] || []).push(p); }
           else if (p.st === 'Sudah RO') { var k2 = docTxt(p, 'ro') || '(no. RO belum diisi)'; (roOpen[k2] = roOpen[k2] || []).push(p); }
-          else if (p.st === 'Belum PR' || p.st === 'Rencana') belum.push(p);
+          else if (p.st === 'Belum PR' || p.st === 'Rencana') belum.push({ t: blnLbl(p.bln), v: valOf(p) });
+          if (restOf(p)) belum.push({ t: blnLbl(p.bln) + ' ' + kosong(p).toUpperCase(), v: restOf(p) });
         });
         Object.keys(prOpen).forEach(function (k) { var ps = prOpen[k]; out.push({ t: 'pr', l: l, txt: 'Buat RO dari PR <b class="mono">' + esc(k) + '</b> — ' + ps.map(function (p) { return blnLbl(p.bln); }).join(', ') + ' (' + rp(ps.reduce(function (a, p) { return a + valOf(p); }, 0)) + ')' }); });
         Object.keys(roOpen).forEach(function (k) { var ps = roOpen[k]; out.push({ t: 'ro', l: l, txt: 'Menunggu SA / GR untuk RO <b class="mono">' + esc(k) + '</b> — ' + ps.map(function (p) { return blnLbl(p.bln); }).join(', ') + ' (' + rp(ps.reduce(function (a, p) { return a + valOf(p); }, 0)) + ')' }); });
-        if (belum.length) out.push({ t: 'belum', l: l, txt: 'Buat PR — ' + belum.map(function (p) { return blnLbl(p.bln) + ''; }).join(', ') + ' · butuh <b>' + rp(belum.reduce(function (a, p) { return a + valOf(p); }, 0)) + '</b>' });
+        if (belum.length) out.push({ t: 'belum', l: l, txt: 'Buat PR — ' + belum.map(function (x) { return x.t; }).join(', ') + ' · butuh <b>' + rp(belum.reduce(function (a, x) { return a + x.v; }, 0)) + '</b>' });
       });
       return out;
     }
@@ -403,7 +413,7 @@
         sum += '<tr class="group"><td colspan="' + (ms.length + 5) + '">' + String.fromCharCode(65 + gi) + '. GL ' + esc(gl) + ' ' + esc(g.nama || '') + ' · ' + esc(g.cc || '') + '</td></tr>';
         bbm.filter(function (l) { return lineKey(l) === key; }).forEach(function (l) {
           var by = byMonth(l), t = 0, done = 0, ren = 0, bel = 0;
-          l.per.forEach(function (p) { var v = valOf(p); t += v; if (p.st === 'Rencana') ren += v; else if (p.st === 'Belum PR') bel += v; else if (p.st !== 'Tidak ada') done += v; });
+          l.per.forEach(function (p) { var v = valOf(p), rs = restOf(p); t += v + rs; bel += rs; if (p.st === 'Rencana') ren += v; else if (p.st === 'Belum PR') bel += v; else if (p.st !== 'Tidak ada') done += v; });
           ms.forEach(function (m) { var v = by[m] ? by[m].val : 0; sub.m[m] = (sub.m[m] || 0) + v; });
           sub.t += t; sub.done += done; sub.ren += ren; sub.bel += bel;
           sum += '<tr><td><a href="#rk-' + esc(l.id) + '" data-rk="goto" data-line="' + esc(l.id) + '"><b>' + esc(l.nama) + '</b></a></td><td class="small">' + esc(l.cc || '') + '</td>' +
@@ -461,8 +471,7 @@
     function gv(id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }
 
     function normDoc(v, k) { return (k === 'tgl' || k === 'ket') ? v : String(v || '').split(/[\s,;\/]+/).filter(Boolean).join(', '); }
-    function perForm(p, only) {
-      var w = only ? 'periode ini' : 'bulan ini';
+    function perForm(p) {
       var blk = function (i) {
         var o = p['p' + i] || {}, pre = 'rkP' + i;
         return '<div class="rk-dg per p' + i + '"><b>Periode ' + i + ' <span class="muted">· tgl ' + (i === 1 ? '1–14' : '15–akhir') + '</span></b>' +
@@ -472,8 +481,8 @@
           '<div class="rk-fg2">' + fld('Tgl GR / SA', inp(pre + 'tgl', o.tgl, '', 'date')) + fld('No. Invoice', inp(pre + 'inv', o.inv, 'opsional')) + '</div>' +
           fld('Catatan periode', inp(pre + 'ket', o.ket, 'mis. it.3')) + '</div>';
       };
-      return '<div class="rk-docs' + (only ? ' rk-docs1' : ' rk-docs2') + '">' + (only === 2 ? '' : blk(1)) + (only === 1 ? '' : blk(2)) + '</div>' +
-        '<div class="rk-fg rk-fg3">' + fld('Nilai PR ' + w + ' (Rp)', money('rkPrV', p.prV)) + fld('Nilai RO ' + w + ' (Rp)', money('rkRoV', p.roV)) + fld('Nilai GR / SA ' + w + ' (Rp)', money('rkSaV', p.saV)) + '</div>';
+      return '<div class="rk-docs rk-docs2">' + blk(1) + blk(2) + '</div>' +
+        '<div class="rk-fg rk-fg3">' + fld('Nilai PR bulan ini (Rp)', money('rkPrV', p.prV)) + fld('Nilai RO bulan ini (Rp)', money('rkRoV', p.roV)) + fld('Nilai GR / SA bulan ini (Rp)', money('rkSaV', p.saV)) + '</div><div class="small rk-hint hidden" id="rkHint"></div>';
     }
     function openPer(lineId, perId, newBln) {
       var l = lineById(R.data, lineId); if (!l) return;
@@ -485,13 +494,11 @@
         else { var t = new Date(); nb = t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2); }
         p = { bln: newBln || nb, st: 'Belum PR', nilai: l.nilai || null };
       }
-      // dokumen lain di bulan yang sama → tab di atas form; kalau P1 / P2 dicatat terpisah, form hanya menampilkan periodenya sendiri
-      var sib = l.per.filter(function (x) { return x.bln === p.bln; }), oth = sib.filter(function (x) { return x !== p; });
-      var has = function (q) { return oth.some(function (x) { return x[q]; }); };
-      var only = !dua || (has('p1') && has('p2')) ? 0 : !p.p1 && has('p1') ? 2 : !p.p2 && has('p2') ? 1 : 0;
+      // dokumen lain di bulan yang sama → tab di atas form
+      var sib = l.per.filter(function (x) { return x.bln === p.bln; });
       var tabTxt = function (x, i) { return hasPer(x) ? PP.filter(function (q) { return x[q]; }).map(function (q) { return 'Periode ' + q.slice(1); }).join(' & ') : 'Dokumen ' + (i + 1); };
       var docTabs = sib.length > 1 || (isNew && sib.length) ? '<div class="rk-dt"><span class="small muted">' + esc(blnLong(p.bln)) + ' — ' + sib.length + ' dokumen:</span><div class="rk-dt-l">' +
-        sib.map(function (x, i) { return '<button type="button" class="rk-dt-b ' + ST_CLS[x.st] + (x === p ? ' on' : '') + '" data-rkm="tab" data-per="' + esc(x.id) + '"><b>' + esc(tabTxt(x, i)) + '</b><span>' + esc(x.st) + ' · ' + jt(valOf(x)) + '</span></button>'; }).join('') +
+        sib.map(function (x, i) { return '<button type="button" class="rk-dt-b ' + ST_CLS[x.st] + (x === p ? ' on' : '') + '" data-rkm="tab" data-per="' + esc(x.id) + '"><b>' + esc(tabTxt(x, i)) + '</b><span>' + esc(x.st) + ' · ' + jt(valOf(x) + restOf(x)) + '</span></button>'; }).join('') +
         '<button type="button" class="rk-dt-b add' + (isNew ? ' on' : '') + '" data-rkm="tab" data-per=""><b>+ Dokumen</b><span>baru</span></button></div></div>' : '';
       var ov = modal(
         '<div class="rk-mh"><div><div class="small muted">' + esc(GRP[l.grp] || '') + ' · GL ' + esc(l.gl || '—') + ' · CC ' + esc(l.cc || '—') + '</div><h3>' + esc(l.nama) + '</h3></div><button class="icon-btn" data-rkm="close">✕</button></div>' + docTabs +
@@ -503,7 +510,7 @@
         '</div>' +
         '<div class="rk-fg">' + fld('Uraian dokumen (opsional)', inp('rkDesc', p.desc, 'mis. SP3 Physical Check Gudang Handak')) + fld('GL dokumen (kosong = GL item ' + esc(l.gl || '—') + ')', inp('rkGl', p.gl, 'mis. 6001016170')) + '</div>' +
         (l.grp === 'kontrak' ? '<div class="rk-fg">' + fld('No. OA / PO bulan ini (kosong = OA kontrak)', inp('rkOa', p.oa, 'isi kalau kontraknya berganti')) + fld('Vendor bulan ini (kosong = vendor kontrak)', inp('rkVen', p.vendor, 'opsional')) + '</div>' : '') +
-        (dua ? perForm(p, only) : '<div class="rk-docs">' +
+        (dua ? perForm(p) : '<div class="rk-docs">' +
         '<div class="rk-dg pr"><b>PR / Reservasi</b>' + fld('No. PR / Reservasi', inp('rkPr', p.pr, 'mis. 300657441')) + fld('Nilai PR (Rp)', money('rkPrV', p.prV)) + '</div>' +
         '<div class="rk-dg ro"><b>RO / PO</b>' + fld('No. RO', inp('rkRo', p.ro, 'mis. 3700385826')) + fld('Nilai RO (Rp)', money('rkRoV', p.roV)) + '</div>' +
         '<div class="rk-dg sa"><b>SA / GR / SP3</b>' + fld('No. SA / GR / SP3', inp('rkSa', p.sa, 'mis. 1004855675')) + fld('Nilai SA (Rp)', money('rkSaV', p.saV)) +
@@ -516,13 +523,27 @@
       ov.addEventListener('input', function () { dirty = true; });
       ov.querySelector('#rkSt').addEventListener('change', function () { manual = true; });
       (dua ? ['rkP1pr', 'rkP1ro', 'rkP1sa', 'rkP2pr', 'rkP2ro', 'rkP2sa'] : ['rkPr', 'rkRo', 'rkSa']).forEach(function (id) {
-        var el = ov.querySelector('#' + id); if (!el) return;
-        el.addEventListener('input', function () {
+        ov.querySelector('#' + id).addEventListener('input', function () {
           if (manual) return;
-          var a = dua ? autoStatus({ pr: gv('rkP1pr') || gv('rkP2pr'), ro: gv('rkP1ro') || gv('rkP2ro'), sa: gv('rkP1sa') || gv('rkP2sa') }) : autoStatus({ pr: gv('rkPr'), ro: gv('rkRo'), sa: gv('rkSa') });
+          var a = dua ? autoStatus2({ pr: gv('rkP1pr'), ro: gv('rkP1ro'), sa: gv('rkP1sa') }, { pr: gv('rkP2pr'), ro: gv('rkP2ro'), sa: gv('rkP2sa') }) : autoStatus({ pr: gv('rkPr'), ro: gv('rkRo'), sa: gv('rkSa') });
           if (a) ov.querySelector('#rkSt').value = a;
         });
       });
+      if (dua) {
+        // petunjuk: sisa periode yang belum PR; saat periode terakhir diisi PR-nya, nilai dokumen ikut jadi nilai sebulan penuh
+        var cur = function () { var o = { st: gv('rkSt'), nilai: numIn(gv('rkNil')), prV: numIn(gv('rkPrV')), roV: numIn(gv('rkRoV')), saV: numIn(gv('rkSaV')) }; PP.forEach(function (q, i) { var x = 'rkP' + (i + 1); o[q] = { pr: gv(x + 'pr'), ro: gv(x + 'ro'), sa: gv(x + 'sa') }; }); return o; };
+        var awal = restOf(p), prAsli = numStr(p.prV, 0), ikut = false;
+        var hint = function (e) {
+          if (e && e.target.id === 'rkPrV') { ikut = false; prAsli = null; }
+          var o = cur(), h = ov.querySelector('#rkHint'), k = kosong(o), r = restOf(o), pf = ov.querySelector('#rkPrV'), tx = '';
+          if (awal && !k && prAsli != null) { pf.value = gv('rkNil'); ikut = true; }
+          else if (ikut && k) { pf.value = prAsli; ikut = false; r = restOf(cur()); }
+          if (r) tx = '<b>' + k.toUpperCase() + ' belum PR: ' + rp(r) + '</b> — sisa nilai sebulan dikurangi nilai dokumen, otomatis dihitung sebagai kebutuhan anggaran.';
+          else if (ikut) tx = 'Kedua periode sudah ada PR. <b>Nilai PR bulan ini</b> diisi total sebulan (' + esc(gv('rkPrV')) + ') — ganti kalau nilai PR di SAP berbeda.';
+          h.innerHTML = tx; h.classList.toggle('hidden', !tx);
+        };
+        ov.addEventListener('input', hint); ov.addEventListener('change', hint); hint();
+      }
       ov.addEventListener('click', async function (e) {
         var b = e.target.closest('[data-rkm]'); if (!b) return;
         var a = b.getAttribute('data-rkm');
@@ -534,7 +555,7 @@
           return openPer(l.id, to || null, p.bln);
         }
         if (a === 'del') {
-          if (!confirm('Hapus data ' + (sib.length > 1 ? tabTxt(p, sib.indexOf(p)) + ' ' : '') + blnLong(p.bln) + ' (' + rp(valOf(p)) + ') untuk ' + l.nama + '?')) return;
+          if (!confirm('Hapus data ' + (sib.length > 1 ? tabTxt(p, sib.indexOf(p)) + ' ' : '') + blnLong(p.bln) + ' (' + rp(valOf(p) + restOf(p)) + ') untuk ' + l.nama + '?')) return;
           b.disabled = true;
           try {
             var old = clone(p);
@@ -554,7 +575,7 @@
           if (dua) {
             PP.forEach(function (q, i) {
               var o = {}, pre = 'rkP' + (i + 1);
-              ['pr', 'ro', 'sa', 'tgl', 'inv', 'ket'].forEach(function (k) { var v = normDoc(gv(pre + k), k); if (k === 'ket' && np.st !== 'Belum PR' && /^belum PR/i.test(v)) v = ''; if (v) o[k] = v; });
+              ['pr', 'ro', 'sa', 'tgl', 'inv', 'ket'].forEach(function (k) { var v = normDoc(gv(pre + k), k); if (k === 'ket' && (o.pr || o.ro || o.sa) && /^belum PR/i.test(v)) v = ''; if (v) o[k] = v; });
               if (Object.keys(o).length) np[q] = o;
             });
             np.pr = joinPer(np, 'pr'); np.ro = joinPer(np, 'ro'); np.sa = joinPer(np, 'sa'); np.inv = joinPer(np, 'inv');
@@ -738,7 +759,7 @@
       var w2 = wb.addWorksheet('Monitoring PR-RO-SA');
       head(w2, [['Kelompok', 14], ['Item RK', 30], ['GL', 12], ['Cost Center', 12], ['No. OA', 12], ['Vendor', 24], ['Bulan', 10], ['Status', 11], ['Nilai (Rp)', 16], ['Qty (L)', 10], ['No. PR / Reservasi', 22], ['Nilai PR', 15], ['No. RO / PO', 24], ['Nilai RO', 15], ['No. SA / GR / SP3', 26], ['Nilai SA', 15], ['Tgl SA / dok', 11], ['No. Invoice', 13], ['Uraian', 40], ['Keterangan', 60], ['GL dokumen', 12], ['Diubah oleh', 14]]);
       d.lines.forEach(function (l) {
-        (l.per.length ? l.per : [{}]).forEach(function (p) {
+        (l.per.length ? l.per.reduce(function (a, p) { a.push(p); if (restOf(p)) { var o = { bln: p.bln, st: 'Belum PR', nilai: restOf(p), ket: 'Periode ' + kosong(p).slice(1) + ' belum PR (forecast)', gl: p.gl, by: p.by }; a.push(o); } return a; }, []) : [{}]).forEach(function (p) {
           var r = w2.addRow([GRP[l.grp] || l.grp, l.nama, l.gl, l.cc, p.oa || l.oa, p.vendor || l.vendor, p.bln ? blnLbl(p.bln) : '', p.st || '', p.bln ? valOf(p) : null, p.qty, docTxt(p, 'pr'), p.prV, docTxt(p, 'ro'), p.roV, docTxt(p, 'sa'), p.saV, hasPer(p) ? docTxt(p, 'tgl') : p.saTgl, docTxt(p, 'inv'), p.desc, p.ket, p.gl || l.gl, p.by]);
           if (STF[p.st]) r.getCell(8).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: STF[p.st] } };
           r.alignment = { vertical: 'top', wrapText: true };

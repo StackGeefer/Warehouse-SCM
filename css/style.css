@@ -1394,7 +1394,8 @@ tr.user-row:hover .drag-h { color: var(--brand); }
 .rk-dt-b.sa { background: #dff3e6; color: #166534; border-color: #bfe5cc; } .rk-dt-b.ro { background: #dce8fb; color: #1d4ed8; border-color: #bcd2f5; }
 .rk-dt-b.pr { background: #fff2cc; color: #92400e; border-color: #f4dc96; } .rk-dt-b.belum { background: #fadbd8; color: #b91c1c; border-color: #f1b8b2; }
 .rk-dt-b.add { border-style: dashed; }
-.rk-docs1 { grid-template-columns: 1fr !important; }
+.rk-hint { margin: 8px 0 2px; padding: 8px 11px; border-radius: 9px; background: #fadbd8; color: #991b1b; }
+.rk-rest { margin-top: 4px; font-size: 11px; white-space: nowrap; }
 .rk-fg { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin-bottom: 10px; }
 .rk-f { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .rk-f > span { font-size: 11.5px; font-weight: 700; color: var(--muted); }
