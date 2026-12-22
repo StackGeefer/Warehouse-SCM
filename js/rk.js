@@ -208,7 +208,7 @@
           '<td>' + docCell(p.pr, p.prV) + '</td>' +
           '<td>' + docCell(p.ro, p.roV) + '</td>' +
           '<td>' + docCell(p.sa, p.saV, (p.saTgl ? esc(dmy(p.saTgl)) : '') + (p.inv ? (p.saTgl ? ' · ' : '') + 'Inv ' + esc(p.inv) : '')) + (!p.sa && p.saV == null && p.saTgl ? '<div class="small muted">' + esc(dmy(p.saTgl)) + '</div>' : '') + '</td>') +
-          '<td class="rk-ket">' + (p.desc ? '<b>' + esc(p.desc) + '</b>' + (p.ket ? '<br>' : '') : '') + esc(p.ket || '') + (hasPer(p) && docTxt(p, 'ket') ? '<div class="small muted">' + esc(docTxt(p, 'ket')) + '</div>' : '') + (p.gl && p.gl !== l.gl ? '<div class="small rk-glx">GL ' + esc(p.gl) + '</div>' : '') + '</td>' +
+          '<td class="rk-ket">' + (p.desc ? '<b>' + esc(p.desc) + '</b>' + (p.ket ? '<br>' : '') : '') + esc(p.ket || '') + (hasPer(p) && docTxt(p, 'ket') ? '<div class="small muted">' + esc(docTxt(p, 'ket')) + '</div>' : '') + (p.gl && p.gl !== l.gl ? '<div class="small rk-glx">GL ' + esc(p.gl) + '</div>' : '') + (p.oa || p.vendor ? '<div class="small muted">' + esc([p.oa ? 'OA/PO ' + p.oa : '', p.vendor].filter(Boolean).join(' · ')) + '</div>' : '') + '</td>' +
           (ed ? '<td class="c"><span class="rk-edit" title="Ubah">✎</span></td>' : '') + '</tr>';
       }).join('');
       return '<div class="card rk-line" id="rk-' + esc(l.id) + '">' +
@@ -488,6 +488,7 @@
         (bbm ? fld('Qty (Liter)', '<input class="input num" inputmode="decimal" id="rkQty" value="' + esc(numStr(p.qty, 0)) + '">') : fld('Forecast?', '<select class="select" id="rkEst"><option value="">Tidak</option><option value="1"' + (p.est ? ' selected' : '') + '>Ya — estimasi</option></select>')) +
         '</div>' +
         '<div class="rk-fg">' + fld('Uraian dokumen (opsional)', inp('rkDesc', p.desc, 'mis. SP3 Physical Check Gudang Handak')) + fld('GL dokumen (kosong = GL item ' + esc(l.gl || '—') + ')', inp('rkGl', p.gl, 'mis. 6001016170')) + '</div>' +
+        (l.grp === 'kontrak' ? '<div class="rk-fg">' + fld('No. OA / PO bulan ini (kosong = OA kontrak)', inp('rkOa', p.oa, 'isi kalau kontraknya berganti')) + fld('Vendor bulan ini (kosong = vendor kontrak)', inp('rkVen', p.vendor, 'opsional')) + '</div>' : '') +
         (dua ? perForm(p) : '<div class="rk-docs">' +
         '<div class="rk-dg pr"><b>PR / Reservasi</b>' + fld('No. PR / Reservasi', inp('rkPr', p.pr, 'mis. 300657441')) + fld('Nilai PR (Rp)', money('rkPrV', p.prV)) + '</div>' +
         '<div class="rk-dg ro"><b>RO / PO</b>' + fld('No. RO', inp('rkRo', p.ro, 'mis. 3700385826')) + fld('Nilai RO (Rp)', money('rkRoV', p.roV)) + '</div>' +
@@ -540,6 +541,7 @@
           if (bbm) np.qty = numIn(gv('rkQty')); else if (gv('rkEst')) np.est = 1;
           if (bbm && p.est && np.st !== 'Sudah SA') np.est = 1;
           if (np.gl === l.gl) np.gl = '';
+          if (l.grp === 'kontrak') { np.oa = gv('rkOa'); np.vendor = gv('rkVen'); if (np.oa === l.oa) np.oa = ''; if (np.vendor === l.vendor) np.vendor = ''; }
           Object.keys(np).forEach(function (k) { if (np[k] === '' || np[k] == null) delete np[k]; });
           b.disabled = true; b.textContent = 'Menyimpan…';
           try {
@@ -714,7 +716,7 @@
       head(w2, [['Kelompok', 14], ['Item RK', 30], ['GL', 12], ['Cost Center', 12], ['No. OA', 12], ['Vendor', 24], ['Bulan', 10], ['Status', 11], ['Nilai (Rp)', 16], ['Qty (L)', 10], ['No. PR / Reservasi', 22], ['Nilai PR', 15], ['No. RO / PO', 24], ['Nilai RO', 15], ['No. SA / GR / SP3', 26], ['Nilai SA', 15], ['Tgl SA / dok', 11], ['No. Invoice', 13], ['Uraian', 40], ['Keterangan', 60], ['GL dokumen', 12], ['Diubah oleh', 14]]);
       d.lines.forEach(function (l) {
         (l.per.length ? l.per : [{}]).forEach(function (p) {
-          var r = w2.addRow([GRP[l.grp] || l.grp, l.nama, l.gl, l.cc, l.oa, l.vendor, p.bln ? blnLbl(p.bln) : '', p.st || '', p.bln ? valOf(p) : null, p.qty, docTxt(p, 'pr'), p.prV, docTxt(p, 'ro'), p.roV, docTxt(p, 'sa'), p.saV, hasPer(p) ? docTxt(p, 'tgl') : p.saTgl, docTxt(p, 'inv'), p.desc, p.ket, p.gl || l.gl, p.by]);
+          var r = w2.addRow([GRP[l.grp] || l.grp, l.nama, l.gl, l.cc, p.oa || l.oa, p.vendor || l.vendor, p.bln ? blnLbl(p.bln) : '', p.st || '', p.bln ? valOf(p) : null, p.qty, docTxt(p, 'pr'), p.prV, docTxt(p, 'ro'), p.roV, docTxt(p, 'sa'), p.saV, hasPer(p) ? docTxt(p, 'tgl') : p.saTgl, docTxt(p, 'inv'), p.desc, p.ket, p.gl || l.gl, p.by]);
           if (STF[p.st]) r.getCell(8).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: STF[p.st] } };
           r.alignment = { vertical: 'top', wrapText: true };
         });
