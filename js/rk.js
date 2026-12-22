@@ -62,7 +62,8 @@
       d.asumsi = d.asumsi || {}; d.liter = d.liter || {};
       // status "Rencana" tidak dipakai lagi → dianggap Belum PR
       d.lines.forEach(function (l) { (l.per || []).forEach(function (p) { if (p.st === 'Rencana') p.st = 'Belum PR'; }); });
-      d.lines.forEach(function (l) { l.per = (l.per || []).sort(function (a, b) { return a.bln.localeCompare(b.bln) || String(a.saTgl || '').localeCompare(String(b.saTgl || '')); }); });
+      var p2 = function (p) { return p.p2 && !p.p1 ? 1 : 0; }; // baris khusus periode 2 selalu di bawah periode 1
+      d.lines.forEach(function (l) { l.per = (l.per || []).sort(function (a, b) { return a.bln.localeCompare(b.bln) || (l.dua ? p2(a) - p2(b) : 0) || String(a.saTgl || '').localeCompare(String(b.saTgl || '')); }); });
       return d;
     }
     async function save(what, mutate) {
