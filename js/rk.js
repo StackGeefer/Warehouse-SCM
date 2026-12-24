@@ -48,7 +48,17 @@
     function blnLong(b) { if (!b) return '—'; var p = String(b).split('-'); return BULAN[+p[1] - 1] + ' ' + p[0]; }
     function dmy(s) { if (!s) return ''; var p = String(s).split('-'); return p.length === 3 ? +p[2] + ' ' + BLN[+p[1] - 1] + ' ' + p[0] : s; }
     function fmtTime(iso) { if (!iso) return ''; var d = new Date(iso); return d.getDate() + ' ' + BLN[d.getMonth()] + ' ' + d.getFullYear() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
-    function numIn(v) { if (v == null) return null; var s = String(v).trim(); if (!s) return null; s = s.replace(/[^\d,.\-]/g, ''); if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); else s = s.replace(/[.,]/g, ''); var n = parseFloat(s); return isNaN(n) ? null : n; }
+    // Baca angka gaya Indonesia (19.489,244) maupun gaya SAP (54,204.11 atau 54204.11).
+    // Dua jenis tanda: yang terakhir = desimal. Satu jenis: ribuan bila berulang atau berpola 18.440, selain itu desimal.
+    function numIn(v) {
+      if (v == null) return null;
+      var s = String(v).replace(/[^\d,.\-]/g, '').replace(/^\.+/, ''); // titik di depan = sisa "Rp."
+      if (!s) return null;
+      var i = Math.max(s.lastIndexOf(','), s.lastIndexOf('.')), utuh = s.slice(0, Math.max(i, 0)), des = i > -1;
+      if (des && !(/,/.test(s) && /\./.test(s))) des = s.indexOf(s[i]) === i && !(s.length - i === 4 && utuh.replace('-', '').length < 4);
+      s = des ? utuh.replace(/[.,]/g, '') + '.' + s.slice(i + 1) : s.replace(/[.,]/g, '');
+      var n = parseFloat(s); return isNaN(n) ? null : n;
+    }
     function numStr(n, d) { return n == null || n === '' ? '' : Number(n).toLocaleString('id-ID', { maximumFractionDigits: d == null ? 2 : d }); }
 
     // ---------- data ----------
