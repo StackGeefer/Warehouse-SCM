@@ -10,8 +10,9 @@
  * - Riwayat order & dokumen TKO (PDF) juga disimpan terenkripsi.
  * - Peran: owner (Owner Utama), coowner (Co-Owner), viewer.
  *   Token GitHub milik Owner Utama disimpan terenkripsi dengan "kunci admin" yang
- *   hanya terbungkus untuk Owner & Co-Owner -> Co-Owner bisa publikasi tanpa
- *   pernah melihat/mengisi token.
+ *   terbungkus untuk semua peran yang bisa menyimpan data (lihat hasAdminKey).
+ *   PERHATIAN: token itu punya akses tulis ke seluruh repo; pembatasan per peran
+ *   hanya ada di tampilan website, bukan di GitHub.
  *
  * Dipakai di browser dan Node (tools/init-data.js).
  */
@@ -19,6 +20,7 @@
   'use strict';
   var ITER = 250000;
   var KEEP_VERSIONS = 3;
+  var PW_MIN = 10; // panjang minimal password baru (password lama tetap bisa dipakai login)
   var C = root.crypto || globalThis.crypto;
   var TYPES = ['stock', 'oa', 'mb51'];
 
@@ -53,7 +55,7 @@
   function newDataKey() { return C.getRandomValues(new Uint8Array(32)); }
 
   function isEditor(role) { return role === 'owner' || role === 'coowner'; }
-  // Peran yang boleh publikasi (memegang kunci admin): Owner, Co-Owner, Warehouse (ajukan Pass Keluar) & Angkutan
+  // Peran yang bisa menyimpan data (memegang kunci admin): semua kecuali User_Rantau (lihat) & SCM Zona (zona)
   function hasAdminKey(role) { return isEditor(role) || role === 'viewer' || role === 'receiving' || role === 'angkutan' || role === 'admin_angkutan' || role === 'operator' || role === 'hsse' || role === 'dispatcher'; }
 
   // Bungkus kunci data (dan kunci admin untuk Owner/Co-Owner) dengan password pengguna -> entri users
@@ -202,10 +204,28 @@
     return list[0] || null;
   }
 
+  /*
+   * Pesan commit untuk repo publik: hanya modul + jenis tindakan.
+   * Nama orang, vendor, tujuan, No. PO / RO / SA / dokumen TIDAK ikut (rinciannya ada di data terenkripsi).
+   * Semua kata di hasil berasal dari daftar di bawah, bukan dari isian pengguna.
+   */
+  var MSG_LABEL = ['Angkutan berat', 'Checklist Gudang', 'Checklist Inspection', 'History hapus', 'Monitoring RK', 'Pass keluar', 'Penerimaan barang', 'Pengembalian material',
+    'Pengembalian/Penitipan', 'Penitipan material', 'Physical Check', 'Register receiving', 'Update data'];
+  var MSG_ACT = ['ajukan revisi', 'ajukan', 'pengajuan', 'approve', 'ubah', 'edit', 'hapus', 'tanda tangan', 'review', 'reservasi', 'foto', 'lampiran', 'arsip', 'export', 'stok', 'kontrak', 'pemakaian', 'riwayat order'];
+  function publicMsg(message) {
+    var m = String(message || ''), low = m.toLowerCase();
+    var lb = MSG_LABEL.filter(function (x) { return low.indexOf(x.toLowerCase() + ':') === 0; })[0];
+    if (!lb) return 'Update data';
+    var rest = low.slice(lb.length + 1).trim();
+    var act = MSG_ACT.filter(function (x) { return rest === x || rest.indexOf(x + ' ') === 0; })[0];
+    // penanda ini dibaca .github/scripts/notify-wa.js
+    return lb + (act ? ': ' + act : '') + (lb === 'Penerimaan barang' && act === 'approve' && /\[BASTB menunggu\]/.test(m) ? ' [BASTB menunggu]' : '');
+  }
+
   function emptyManifest() { return { v: 2, updatedAt: new Date().toISOString(), versions: { stock: [], oa: [], mb51: [] } }; }
 
   root.Vault = {
-    TYPES: TYPES, KEEP_VERSIONS: KEEP_VERSIONS,
+    TYPES: TYPES, KEEP_VERSIONS: KEEP_VERSIONS, PW_MIN: PW_MIN, publicMsg: publicMsg,
     newDataKey: newDataKey, makeUser: makeUser, unlockAdmin: unlockAdmin, isEditor: isEditor, hasAdminKey: hasAdminKey, login: login, hashUser: hashUser, checkPassword: checkPassword,
     encrypt: encrypt, decrypt: decrypt, encryptBytes: encryptBytes, decryptBytes: decryptBytes, toB64: toB64, fromB64: fromB64,
     usersFile: usersFile, manifestFile: manifestFile, snapFile: snapFile, snapPath: snapPath,

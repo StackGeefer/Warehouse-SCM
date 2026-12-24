@@ -4,16 +4,15 @@
 const token = process.env.FONNTE_TOKEN, owners = process.env.WA_OWNERS, seto = process.env.WA_SETO, site = process.env.SITE;
 if (!token || !owners) { console.log('FONNTE_TOKEN / WA_OWNERS belum diisi — notifikasi dilewati'); process.exit(0); }
 const commits = JSON.parse(process.env.COMMITS || '[]');
-const who = (m) => { const x = /\(([^()]+)\)\s*$/.exec(m); return x ? x[1] : 'pengguna'; };
 const jobs = [];
 for (const c of commits) {
   const m = String(c.message || '').split('\n')[0];
   if (/^Pass keluar: pengajuan/i.test(m)) {
-    jobs.push([owners, '🔔 *Pass Keluar Barang* baru menunggu approval.\nDiajukan oleh: ' + who(m) + '\n\nBuka: ' + site + '#/pass']);
+    jobs.push([owners, '🔔 *Pass Keluar Barang* baru menunggu approval.\n\nBuka: ' + site + '#/pass']);
   } else if (/^Penerimaan barang: pengajuan/i.test(m)) {
-    jobs.push([owners, '🔔 *Penerimaan Barang* (BASTB/LHPB) baru menunggu approval.\nDiajukan oleh: ' + who(m) + '\n\nBuka: ' + site + '#/terima-riwayat']);
+    jobs.push([owners, '🔔 *Penerimaan Barang* (BASTB/LHPB) baru menunggu approval.\n\nBuka: ' + site + '#/terima-riwayat']);
   } else if (seto && /^Penerimaan barang: approve/i.test(m) && /\[BASTB menunggu\]/.test(m)) {
-    jobs.push([seto, '📄 Penerimaan barang sudah di-approve ' + who(m) + '. *BASTB menunggu approval Anda.*\n\nBuka: ' + site + '#/terima-riwayat']);
+    jobs.push([seto, '📄 Penerimaan barang sudah di-approve. *BASTB menunggu approval Anda.*\n\nBuka: ' + site + '#/terima-riwayat']);
   }
 }
 (async () => {

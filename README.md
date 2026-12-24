@@ -15,7 +15,7 @@ Website dibuka lewat halaman **Login** (username + password).
 | Peran | Bisa apa |
 |---|---|
 | **Owner Utama** | Semua fitur + kelola pengguna, koneksi GitHub (satu-satunya yang mengisi token) |
-| **Co-Owner** | Upload/update data SAP, pilih versi data, kelola order/dokumen/foto/sinonim — publikasi memakai token Owner Utama yang tersimpan terenkripsi (Co-Owner tidak pernah melihat token) |
+| **Co-Owner** | Upload/update data SAP, pilih versi data, kelola order/dokumen/foto/sinonim — publikasi memakai token Owner Utama yang tersimpan terenkripsi |
 | **Warehouse** | Cari material, Call Order, ajukan Pass Keluar, Penerimaan & Pengembalian Material, Reservasi Armada |
 | **Receiving** | Seperti Warehouse + edit & hapus Register / Penerimaan / Pengembalian |
 | **Angkutan** | Reservasi & Riwayat Armada, master armada |
@@ -56,7 +56,11 @@ Agar upload di website langsung tersimpan untuk semua pengguna, website perlu to
 
 Token hanya tersimpan di browser Owner dan hanya punya akses ke repo ini.
 
-**Akses Co-Owner:** setelah token tersimpan, Owner Utama isi password sendiri sekali di kartu *Akses Co-Owner* → **Bagikan ke Co-Owner**. Token dikunci dengan kunci admin yang hanya terbuka untuk Owner/Co-Owner (`data/admin.js`). Untuk menjadikan seseorang Co-Owner: **Pengaturan → Pengguna** → pilih *Co-Owner* + isi password orang itu → **Simpan**, lalu dia login ulang.
+> ⚠️ **Siapa yang memegang akses simpan:** semua akun yang bisa menyimpan data (Owner, Co-Owner, Warehouse, Receiving, Mandor, Operator, Dispatcher, HSSE) membawa kunci pembuka token ini di browsernya. Token punya akses tulis ke seluruh repo; batasan per peran hanya ada di tampilan website. Hanya **User_Rantau** dan **SCM Zona** yang tidak memegangnya.
+>
+> Pesan commit hanya berisi modul & jenis tindakan (tanpa nama, vendor, No. PO). Password baru minimal 10 karakter.
+
+**Akses Co-Owner:** setelah token tersimpan, Owner Utama isi password sendiri sekali di kartu *Akses Co-Owner* → **Bagikan ke Co-Owner**. Token dikunci dengan kunci admin (`data/admin.js`). Untuk menjadikan seseorang Co-Owner: **Pengaturan → Pengguna** → pilih *Co-Owner* + isi password orang itu → **Simpan**, lalu dia login ulang.
 
 **Pilih versi data:** di **Data SAP**, tiap versi (maks. 3) punya tombol **Gunakan versi ini**. Dipakai bila file terbaru ternyata salah; berlaku untuk semua pengguna. Upload berikutnya otomatis menjadi versi yang dipakai.
 
@@ -211,6 +215,11 @@ Menu **Monitoring RK & Kontrak** (di bawah Physical Check & Checklist Inspection
 - **Trace SAP**: tabel *Laporan bulanan vs ditemukan di SAP* (BS114110) di tab RK & Biaya Lain; dokumen SP3 / PO / reservasi GI masuk ke item masing-masing. Satu bulan boleh berisi beberapa dokumen (peta status menampilkan *n dokumen* dengan nilai dijumlah). Tiap dokumen bisa punya Uraian & GL sendiri.
 - **Download Excel**: sheet Anggaran GL, Monitoring PR-RO-SA, Peta Status, RK 2026.
 - Data: 12.10 Monitoring Anggaran GL 6001010150 Jan–Des 2026 (SAP 09–10.12.2026), 12.10 Forecast Anggaran BBM Jan–Des 2026 (SAP 10.12.2026), Laporan bulanan RK 2026, 12.11 Monitoring Anggaran Kontrak Issuing Receiving (SAP 11.12.2026).
+
+### Pergantian tahun (mulai 2027)
+- Tombol **Tahun** di Monitoring RK & BBM: anggaran GL, RK, liter, asumsi & data bulanan tampil per tahun. Angka 2026 tidak tertimpa. Tahun depan bisa disiapkan mulai November; daftar item & GL disalin dari tahun sebelumnya dengan angka kosong.
+- Tindak lanjut tahun sebelumnya yang masih terbuka diingatkan di Ringkasan.
+- Nomor **BASTB / LHPB / SPB / Denda** (menurut Tanggal BAST) dan **BA Pengembalian / Penitipan** (menurut Tanggal BA) mulai lagi dari **0001** setiap tahun. Nomor Pass Keluar (`RTU-…`) tetap berlanjut.
 
 ## Angkutan Berat (Heavy Transport)
 
