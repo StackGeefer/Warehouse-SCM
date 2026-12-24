@@ -66,7 +66,7 @@
         var next = mutate(cur);
         var blob = await gh('POST', '/git/blobs', { content: fileText(varName, note, await Vault.encrypt(S.key, next)), encoding: 'utf-8' });
         var nt = await gh('POST', '/git/trees', { base_tree: cm.tree.sha, tree: [{ path: path, mode: '100644', type: 'blob', sha: blob.sha }] });
-        var nc = await gh('POST', '/git/commits', { message: message, tree: nt.sha, parents: [base] });
+        var nc = await gh('POST', '/git/commits', { message: Vault.publicMsg(message), tree: nt.sha, parents: [base] });
         try { await gh('PATCH', '/git/refs/heads/' + ctx.branch, { sha: nc.sha }); }
         catch (e) { if (/fast forward|422|conflict/i.test(e.message) && attempt < 3) continue; throw e; }
         return next;
@@ -99,7 +99,7 @@
           entries.push({ path: sp.path, mode: '100644', type: 'blob', sha: blob.sha });
         }
         var nt = await gh('POST', '/git/trees', { base_tree: cm.tree.sha, tree: entries });
-        var nc = await gh('POST', '/git/commits', { message: message, tree: nt.sha, parents: [base] });
+        var nc = await gh('POST', '/git/commits', { message: Vault.publicMsg(message), tree: nt.sha, parents: [base] });
         try { await gh('PATCH', '/git/refs/heads/' + ctx.branch, { sha: nc.sha }); }
         catch (e) { if (/fast forward|422|conflict/i.test(e.message) && attempt < 4) { await new Promise(function (r) { setTimeout(r, 300 + Math.random() * 900); }); continue; } throw e; }
         return out;

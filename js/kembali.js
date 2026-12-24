@@ -25,6 +25,7 @@
   function tipeOf(r) { return (r && r.h && r.h.tipe) || TIPE_DC[0]; }
   function isStockDc(r) { return tipeOf(r) === 'Material Stock'; }
   var TKO_RET = 'TKO No. B7-044/PHE52000/2022-S9 Rev.1';
+  var SEQ_BASE = 2026; // mulai 2027 nomor urut kembali ke 0001 tiap tahun
   var MEMO_NO = '2230/PHR17000/2025-S9';
   var JENIS = ['Ex Operation', 'Ex Project', 'Ex Drilling'];
   var STATMAT = ['Stock', 'Non Stock', 'Direct Charge'];
@@ -120,6 +121,14 @@
       var d = utc(h.tgl) || new Date();
       if (kind === 'dc') return pad4(seq) + (h.tipe === 'Material Stock' ? '/BA-STK/' : '/BA-DC/') + pad(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear();
       return 'BA-' + pad4(seq) + '/' + (h.kbo || 'KBO') + '/' + d.getUTCFullYear() + '-' + (h.kode || 'W101');
+    }
+
+    // Nomor urut kembali ke 0001 setiap tahun (tahun = Tanggal BA). 2026 melanjutkan D.seq; tahun berikutnya di D.seqs[tahun].
+    function nextSeq(D, kind, tgl) { var y = String(tgl || today()).slice(0, 4), s = +y <= SEQ_BASE ? D.seq : (D.seqs || {})[y]; return (s || {})[kind] || 1; }
+    function setSeq(D, kind, tgl, n) {
+      var y = String(tgl || today()).slice(0, 4);
+      if (+y <= SEQ_BASE) { D.seq = D.seq || { ret: 1, dc: 1 }; D.seq[kind] = n; return; }
+      D.seqs = D.seqs || {}; D.seqs[y] = D.seqs[y] || {}; D.seqs[y][kind] = n;
     }
 
     // ---------- masa penitipan DC ----------
@@ -249,7 +258,7 @@
       setTimeout(function () { window.scrollTo(0, sy); if (main) main.scrollTop = my; }, 0);
       var d = draft(), edit = R.editId ? find(R.editId) : null;
       if (R.editId && (!edit || edit.kind !== R.kind)) { if (!edit) R.editId = null; edit = edit && edit.kind === R.kind ? edit : null; }
-      if (!d.h.seqManual) d.h.seq = (R.data.seq || {})[R.kind] || 1;
+      if (!d.h.seqManual) d.h.seq = nextSeq(R.data, R.kind, d.h.tgl);
       var head = '<div class="card card-pad toolbar" style="margin-bottom:14px"><span class="small muted" style="font-weight:700">Jenis dokumen</span><div class="chips">' +
         ['ret', 'dc'].map(function (k) { return '<button class="chip-toggle' + (R.kind === k ? ' on' : '') + '" data-ka="kind" data-v="' + k + '"' + (R.editId && R.kind !== k ? ' disabled' : '') + '>' + esc(KIND[k]) + '</button>'; }).join('') +
         '</div><span class="spacer"></span><a class="btn sm" href="#/kembali-riwayat">Riwayat →</a></div>';
@@ -408,13 +417,16 @@
         var fotos = itemFotos(body.items), nF = Object.keys(fotos).length;
         body.fotoFile = nF ? { path: 'data/kembali/' + id + '-foto.js', n: nF } : null;
         await save(function (D) {
-          var seqs = D.seq || (D.seq = { ret: 1, dc: 1 });
           var used = function (n) { var no = docNoFor(kind, n, body.h); return D.list.some(function (x) { return x.id !== id && x.kind === kind && x.no && x.no.no === no; }); };
-          var seq = body.h.seqManual ? Math.round(num(body.h.seq)) : (seqs[kind] || 1);
-          if (!body.h.seqManual) while (used(seq)) seq++;
+          // dokumen lama yang tanggalnya dipindah ke tahun lain (nomor tidak diganti) → ambil nomor baru di tahun itu
+          var old = editId ? D.list.filter(function (x) { return x.id === editId; })[0] : null;
+          var pindah = old && old.no && old.no.seq === Math.round(num(body.h.seq)) && String((old.h || {}).tgl).slice(0, 4) !== String(body.h.tgl).slice(0, 4);
+          var manual = body.h.seqManual && !pindah;
+          var seq = manual ? Math.round(num(body.h.seq)) : nextSeq(D, kind, body.h.tgl);
+          if (!manual) while (used(seq)) seq++;
           if (used(seq)) { dupNo = docNoFor(kind, seq, body.h); throw new Error('dup'); }
           body.no = { seq: seq, no: docNoFor(kind, seq, body.h) }; body.h.seq = seq;
-          seqs[kind] = Math.max(seqs[kind] || 1, seq + 1);
+          setSeq(D, kind, body.h.tgl, Math.max(nextSeq(D, kind, body.h.tgl), seq + 1));
           if (editId) {
             var ok = false;
             D.list = D.list.map(function (x) {

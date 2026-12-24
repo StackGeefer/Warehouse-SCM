@@ -51,7 +51,7 @@
   };
 
   // Repo GitHub tempat data website disimpan (bisa diganti di Pengaturan)
-  var APP_VERSION = '20261222h'; // samakan dengan ?v= di index.html setiap rilis
+  var APP_VERSION = '20261224a'; // samakan dengan ?v= di index.html setiap rilis
   var DEFAULT_REPO = 'StackGeefer/Warehouse-SCM';
   var GH_BRANCH = 'main';
   var RECENT_MS = 15 * 60 * 1000;
@@ -1915,7 +1915,7 @@
       '<select class="select sm" id="nuRole"><option value="viewer">Warehouse (material &amp; Call Order)</option><option value="receiving">Receiving (register, BASTB/LHPB — edit &amp; hapus)</option><option value="coowner">Co-Owner (semua menu, upload &amp; ubah data)</option><option value="angkutan">Mandor (reservasi &amp; riwayat armada, approve Checklist Inspection)</option><option value="operator">Operator (pengemudi — isi Unit Inspection harian)</option><option value="hsse">HSSE (buat Checklist Perjalanan + Unit Inspection)</option><option value="dispatcher">Dispatcher (buat Checklist Perjalanan + Unit Inspection)</option><option value="lihat">Viewer (hanya melihat semua menu &amp; riwayat, tanpa Pengaturan)</option><option value="zona">SCM Zona (lihat semua menu kecuali Pengaturan, coba isi form — tidak bisa submit)</option></select>' +
       '<button class="btn sm primary" data-act="add-user">Tambah</button></div></div>' +
       '<div><div style="font-weight:700;margin-bottom:6px">Ganti password saya</div><div class="toolbar">' +
-      '<input class="input sm" id="cpPw" type="password" placeholder="Password baru" autocomplete="new-password">' +
+      '<input class="input sm" id="cpPw" type="password" placeholder="Password baru (min. ' + Vault.PW_MIN + ' karakter)" autocomplete="new-password">' +
       '<input class="input sm" id="cpPw2" type="password" placeholder="Ulangi password baru" autocomplete="new-password">' +
       '<button class="btn sm primary" data-act="change-pw">Simpan</button></div></div></div>' +
       '<div class="small muted" style="margin-top:10px">' + USER_TOOLS_NOTE + '</div>' +
@@ -2262,7 +2262,7 @@
     }
     deletes.forEach(function (p) { if (exists[p]) entries.push({ path: p, mode: '100644', type: 'blob', sha: null }); });
     var nt = await gh('POST', '/git/trees', { base_tree: commit.tree.sha, tree: entries });
-    var nc = await gh('POST', '/git/commits', { message: message, tree: nt.sha, parents: [base] });
+    var nc = await gh('POST', '/git/commits', { message: Vault.publicMsg(message), tree: nt.sha, parents: [base] });
     await gh('PATCH', '/git/refs/heads/' + GH_BRANCH, { sha: nc.sha });
   }
   async function publish() {
@@ -2290,7 +2290,7 @@
 
   // ---------- Token bersama untuk Co-Owner ----------
   function adminFile(tokEnc) {
-    return '/* Token GitHub Owner Utama untuk publikasi Co-Owner — TERENKRIPSI (hanya Owner/Co-Owner yang bisa membuka) */\n' +
+    return '/* Token GitHub Owner Utama untuk menyimpan data — TERENKRIPSI (bisa dibuka akun yang punya akses simpan) */\n' +
       'window.MW_ADMIN = ' + JSON.stringify({ tok: tokEnc || null, by: S.user.name, at: new Date().toISOString() }) + ';\n';
   }
   // pw diisi saat pertama kali (membuat kunci admin untuk Owner Utama); null = pakai kunci admin yang sudah ada
@@ -2335,11 +2335,11 @@
     if (Vault.hasAdminKey(role)) {
       if (!S.adminKey) { toast('Bagikan token dulu: Koneksi GitHub → isi password Anda → Bagikan ke Co-Owner', true); return; }
       if (pw && !(await adminKeyFresh())) { toast(STALE_AK, true); return; }
-      if (!pw || pw.length < 6) { toast('Isi password ' + u.name + ' (min. 6 karakter) untuk mengaktifkan akses ' + roleLabel(role), true); return; }
+      if (!pw || pw.length < Vault.PW_MIN) { toast('Isi password ' + u.name + ' (min. ' + Vault.PW_MIN + ' karakter) untuk mengaktifkan akses ' + roleLabel(role), true); return; }
     }
     var entry;
     if (pw) {
-      if (pw.length < 6) { toast('Password minimal 6 karakter', true); return; }
+      if (pw.length < Vault.PW_MIN) { toast('Password minimal ' + Vault.PW_MIN + ' karakter', true); return; }
       loading('Menyimpan…');
       entry = keepId(await Vault.makeUser(u.name, pw, role, S.key, null, S.adminKey), u);
       loading(false);
@@ -3023,7 +3023,7 @@
       else if (act === 'add-user') {
         if (!isMainOwner()) return;
         var nu = $('#nuName').value.trim(), np = $('#nuPw').value, nr = $('#nuRole').value;
-        if (nu.length < 3 || np.length < 6) { toast('Username min. 3 karakter, password min. 6 karakter', true); return; }
+        if (nu.length < 3 || np.length < Vault.PW_MIN) { toast('Username min. 3 karakter, password min. ' + Vault.PW_MIN + ' karakter', true); return; }
         loading('Menambah pengguna…');
         Vault.hashUser(nu).then(function (h) {
           if (S.users.some(function (x) { return x.id === h || x.lid === h; })) throw new Error('Username sudah ada');
@@ -3045,7 +3045,7 @@
       }
       else if (act === 'change-pw') {
         var c1 = $('#cpPw').value, c2 = $('#cpPw2').value;
-        if (c1.length < 6) { toast('Password minimal 6 karakter', true); return; }
+        if (c1.length < Vault.PW_MIN) { toast('Password minimal ' + Vault.PW_MIN + ' karakter', true); return; }
         if (c1 !== c2) { toast('Konfirmasi password tidak sama', true); return; }
         var me = S.users.filter(function (x) { return x.id === S.user.id; })[0];
         loading('Menyimpan password…');

@@ -138,7 +138,7 @@
         }
         drop.forEach(function (m) { if (sha[DIR + m + '.js']) entries.push({ path: DIR + m + '.js', mode: '100644', type: 'blob', sha: null }); });
         var nt = await gh('POST', '/git/trees', { base_tree: cm.tree.sha, tree: entries });
-        var nc = await gh('POST', '/git/commits', { message: message, tree: nt.sha, parents: [base] });
+        var nc = await gh('POST', '/git/commits', { message: Vault.publicMsg(message), tree: nt.sha, parents: [base] });
         try {
           await gh('PATCH', '/git/refs/heads/' + ctx.branch, { sha: nc.sha });
         } catch (e) {

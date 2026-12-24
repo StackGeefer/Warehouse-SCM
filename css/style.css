@@ -1273,6 +1273,7 @@ tr.user-row:hover .drag-h { color: var(--brand); }
 .nav a.nav-sub svg { width: 16px; height: 16px; }
 .rk-tabs { margin-bottom: 12px; }
 .rk-bar { margin-bottom: 14px; }
+.rk-years { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .rk-kpis { margin-bottom: 16px; }
 .rk-kpis .v.ok { color: var(--ok); } .rk-kpis .v.warn { color: var(--warn); } .rk-kpis .v.bad { color: var(--bad); }
 .rk-kpis .kpi.bad { border-color: #f3c4c4; background: #fff8f8; }

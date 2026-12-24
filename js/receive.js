@@ -13,6 +13,7 @@
   'use strict';
   var ST = { pending: 'Menunggu Approval', ok: 'Disetujui', rev: 'Perlu Revisi', no: 'Ditolak', cancel: 'Dibatalkan' };
   var ST_CLS = { 'Menunggu Approval': 'warn', 'Disetujui': 'ok', 'Perlu Revisi': 'bad', 'Ditolak': 'bad', 'Dibatalkan': '' };
+  var SEQ_BASE = 2026; // mulai 2027 nomor urut kembali ke 0001 tiap tahun
   var FIRST_SEQ = 42; // contoh terakhir: 0041/BASTB/10/2026
   var TPL_ROWS = 10; // baris material di template Excel; lebih dari itu baris ditambah otomatis saat export
   var TKO = 'TKO No. B7-084/PHE52000/2025-S9';
@@ -236,6 +237,11 @@
       return { seq: seq, bastb: n + '/BASTB' + tail, lhpb: n + '/LHPB' + tail, spb: n + '/SPB' + tail, denda: n + '/DENDA' + tail };
     }
 
+    // Nomor urut kembali ke 0001 setiap tahun (tahun = Tanggal BAST). 2026 melanjutkan D.seq; tahun berikutnya di D.seqs[tahun].
+    function docDate(h) { return h.tglBast || h.tglTerima || today(); }
+    function nextSeq(D, date) { var y = String(date || today()).slice(0, 4); return +y <= SEQ_BASE ? (D.seq || FIRST_SEQ) : ((D.seqs || {})[y] || 1); }
+    function setSeq(D, date, n) { var y = String(date || today()).slice(0, 4); if (+y <= SEQ_BASE) D.seq = n; else { D.seqs = D.seqs || {}; D.seqs[y] = n; } }
+
     // ================= Section 1: Form Penerimaan Barang =================
     function newDraft() {
       var d = {
@@ -396,7 +402,7 @@
       setTimeout(function () { window.scrollTo(0, sy); if (main) main.scrollTop = my; }, 0);
       var d = loadDraft(), h = d.h;
       syncMode(d);
-      if (!h.seqManual) h.seq = R.data.seq || FIRST_SEQ;
+      if (!h.seqManual) h.seq = nextSeq(R.data, docDate(h));
       var c = calc(d);
       var edit = R.editId ? find(R.editId) : null;
       if (R.editId && !edit) { R.editId = null; edit = null; }
@@ -438,7 +444,7 @@
         fld('Pengawas Pekerjaan/Pengadaan', inp('h.pengawas', h.pengawas)) +
         fld('Nomor GR', inp('h.gr', h.gr, { cls: 'mono', ph: 'mis. 5013916299' })) +
         fld('Tanggal GR', inp('h.tglGr', h.tglGr, { type: 'date' })) +
-        fld('Tanggal BAST', inp('h.tglBast', h.tglBast, { type: 'date' })) +
+        fld('Tanggal BAST', inp('h.tglBast', h.tglBast, { type: 'date', rr: 1 })) +
         fld('Ref. Nomor Surat Jalan', inp('h.sj', h.sj)) +
         fld('Tanggal Pengiriman (Surat Jalan)', inp('h.tglKirim', h.tglKirim, { type: 'date' })) +
         fld('No. urut BASTB / LHPB', inp('h.seq', h.seq, { type: 'number', num: 1, step: '1', cls: 'mono' })) +
@@ -498,7 +504,7 @@
         '<button class="btn" data-ra="preview">Preview PDF</button><button class="btn primary" data-ra="submit">' + (edit ? 'Simpan perubahan' : 'Ajukan (Approval Owner / Co-Owner)') + '</button></div></form>';
     }
     function noFormHtml(d) {
-      var nb = numbers(num(d.h.seq) || R.data.seq || FIRST_SEQ, d.h.tglBast || d.h.tglTerima);
+      var nb = numbers(num(d.h.seq) || nextSeq(R.data, docDate(d.h)), docDate(d.h));
       return 'Nomor otomatis (urut berikutnya, bisa diedit): BASTB <b class="mono">' + esc(nb.bastb) + '</b> · LHPB <b class="mono">' + esc(nb.lhpb) + '</b>' +
         ' <span class="muted">(SPB &amp; Form Denda memakai nomor urut yang sama). Nomor yang sudah dipakai lalu dihapus tidak dipakai ulang.</span>';
     }
@@ -590,14 +596,16 @@
           // nomor urut: otomatis = nomor berikutnya terbaru (aman bila 2 orang mengajukan bersamaan); manual = sesuai isian
           var dt = body.h.tglBast || body.h.tglTerima, prev = editId ? (D.list.filter(function (x) { return x.id === editId; })[0] || {}).no : null;
           var used = function (n) { var b = numbers(n, dt).bastb; return D.list.some(function (x) { return x.id !== id && x.no && x.no.bastb === b; }); };
-          var seq;
-          if (body.h.seqManual) seq = Math.round(num(body.h.seq));
-          else { seq = D.seq || FIRST_SEQ; while (used(seq)) seq++; }
+          // dokumen lama yang tanggalnya dipindah ke tahun lain (nomor tidak diganti) → ambil nomor baru di tahun itu
+          var pindah = prev && String(prev.bastb || '').slice(-4) !== String(dt).slice(0, 4) && Math.round(num(body.h.seq)) === prev.seq;
+          var seq, manual = body.h.seqManual && !pindah;
+          if (manual) seq = Math.round(num(body.h.seq));
+          else { seq = nextSeq(D, dt); while (used(seq)) seq++; }
           var nb = numbers(seq, dt);
           if (used(seq)) { dupNo = nb.bastb; throw new Error('Nomor ' + nb.bastb + ' sudah dipakai penerimaan lain — ganti No. urut'); }
           body.no = nb; body.h.seq = seq;
           // nomor diisi manual (mis. mulai 0001) → urutan otomatis berikutnya melanjutkan dari nomor itu; nomor terhapus tidak dipakai ulang
-          D.seq = body.h.seqManual && !(prev && prev.seq === seq) ? seq + 1 : Math.max(D.seq || FIRST_SEQ, seq + 1);
+          setSeq(D, dt, manual && !(prev && prev.seq === seq) ? seq + 1 : Math.max(nextSeq(D, dt), seq + 1));
           var vkey = body.h.vendorId || ('N:' + String(body.h.vendor).toUpperCase());
           D.vendors[vkey] = { vendor: body.h.vendor, vendorId: body.h.vendorId || '', npwp: body.h.npwp || '', email: body.h.email || '', telp: body.h.telp || '' };
           if (editId) {
@@ -695,7 +703,7 @@
       var r = find(id), sg = R.signs.users[S.user.id];
       if (!r || !canApproveRec(r)) return;
       if (!sg || !sg.img) { toast('Atur tanda tangan & profil Anda dulu di Pengaturan', true); location.hash = '#/pengaturan'; return; }
-      var c = calc(r), seq = r.no && r.no.seq ? r.no.seq : (R.data.seq || FIRST_SEQ), nb = numbers(seq, r.h.tglBast || r.h.tglTerima);
+      var c = calc(r), seq = r.no && r.no.seq ? r.no.seq : nextSeq(R.data, docDate(r.h)), nb = numbers(seq, docDate(r.h));
       var mySlots = SLOTS.filter(function (s) { return s.k !== 'bastb' && ((r.sign || {})[s.k] || {}).uid === S.user.id; }).map(function (s) { return s.doc + ' ' + s.t; });
       var myBastb = ((r.sign || {}).bastb || {}).uid === S.user.id;
       drawerOpen('<div class="drawer-head"><div style="flex:1"><div class="mono muted">Approval Penerimaan Material</div><h2>' + esc(r.h.vendor) + '</h2></div><button class="icon-btn" data-act="close-drawer">✕</button></div>' +
@@ -728,7 +736,7 @@
             var sg = {}; sg[uid] = at;
             return Object.assign({}, x, { status: ST.ok, no: nb, approvedBy: me(), approvedById: uid, approvedAt: at, signed: sg, reapprove: false });
           });
-          D.seq = Math.max(D.seq || FIRST_SEQ, seq + 1);
+          setSeq(D, docDate(r.h), Math.max(nextSeq(D, docDate(r.h)), seq + 1));
           return D;
         }, 'Penerimaan barang: approve ' + nb.bastb + (((r.sign || {}).bastb || {}).uid && r.sign.bastb.uid !== uid ? ' [BASTB menunggu]' : '') + ' (' + me() + ')');
         if (dup) { toast('Nomor ' + nb.bastb + ' sudah dipakai', true); return; }
