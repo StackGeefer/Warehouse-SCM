@@ -50,6 +50,8 @@
     function emptyIdx() { return { seq: 1, list: [], last: {} }; }
     function cssq(s) { return String(s).replace(/["\\]/g, '\\$&'); }
     function findItem(m) { return P.cur ? P.cur.items.filter(function (x) { return x.m === m; })[0] : null; }
+    // x.o = KIMAP yang dulu dipakai baris ini (sebelum dikoreksi / digabung)
+    function pernah(x, code) { return x.m === code || (x.o || []).indexOf(code) >= 0; }
     // satu KIMAP bisa >1 baris (mis. baris MRO & Project di Database Persediaan): baris ke-2 dst. ber-key "KIMAP~2"; x.c = KIMAP asli
     function codeOf(x) { return x.c || x.m; }
     function rowsOf(code) { return P.cur ? P.cur.items.filter(function (x) { return codeOf(x) === code; }) : []; }
@@ -67,9 +69,36 @@
     }
 
     // ---------- File Base (MP-01 / database stok) ----------
-    var CODE_RE = /^([A-Z]\d{9}|\d{9,12})$/;
+    // KIMAP = teks utuh, tidak pernah dipotong / dijadikan angka. KIMAP lama: huruf + 9 angka.
+    // New KIMAP: 12 karakter, yaitu 12 angka atau huruf + 11 angka (seri Z).
+    var CODE_RE = /^([A-Z]\d{9}|[A-Z]\d{11}|\d{9,12})$/, OLD_RE = /^[A-Z]\d{9}$/, NEW_RE = /^(\d{12}|[A-Z]\d{11})$/;
     function normCode(v) { return String(v == null ? '' : v).trim().toUpperCase().replace(/\.0$/, ''); }
     function numv(v) { if (v == null || v === '') return null; var n = typeof v === 'number' ? v : parseFloat(String(v).replace(/\./g, '').replace(',', '.')); return isFinite(n) ? n : null; }
+    // data SAP satu KIMAP: cocokkan KIMAP lengkap; bila tidak ada stoknya, coba KIMAP lama
+    function matOf(m, lama) {
+      var g = S.idx && S.idx.mats, a = g && g.get(m), b = g && lama && g.get(lama);
+      return a && (a.rows.length || !b) ? a : b || null;
+    }
+    // KIMAP terpotong: 10 karakter, bukan KIMAP yang dikenal di stok / padanan SAP, padahal di SAP ada KIMAP 12 karakter
+    // berawalan sama. Hasil: semua KIMAP lengkap yang mungkin ([] = tidak terpotong).
+    function fullOf(code) {
+      if (!S.idx || !OLD_RE.test(code)) return [];
+      if (P.preOf !== S.idx) {
+        P.preOf = S.idx; P.pre = {};
+        S.idx.list.forEach(function (o) { if (/^[A-Z]\d{11}$/.test(o.m)) { var k = o.m.slice(0, 10); (P.pre[k] = P.pre[k] || []).push(o.m); } });
+      }
+      var o = S.idx.mats.get(code);
+      return o && (o.m !== code || o.rows.length) ? [] : (P.pre[code] || []);
+    }
+    function shortText(codes) {
+      return codes.slice(0, 6).map(function (m) { var f = fullOf(m); return m + ' → ' + f.slice(0, 3).join(' / ') + (f.length > 3 ? ' / …' : ''); }).join(', ') + (codes.length > 6 ? ', …' : '');
+    }
+    // baris File Base yang terpotong: KIMAP lengkapnya pasti bila hanya satu kandidat yang deskripsinya sama persis dengan SAP
+    function sureOf(x) {
+      var norm = function (d) { return String(d || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }, d = norm(x.d);
+      var c = fullOf(x.m).filter(function (m) { var o = S.idx.mats.get(m); return d && [o.d].concat(o.oldDesc || []).some(function (t) { return norm(t) === d; }); });
+      return c.length === 1 ? c[0] : null;
+    }
     function homeLow() { return String(ctx.homeName() || '').toLowerCase(); }
     function parseBase(buf, name) {
       var wb = root.XLSX.read(buf, { type: 'array' }), best = null, hn = homeLow();
@@ -98,13 +127,14 @@
         if (B.hasQty && !B.zero && !(x.q > 0)) return;
         rows.push(x);
         var o = map[x.m];
-        if (!o) o = map[x.m] = { d: x.d, u: x.u, sap: 0, price: x.price, aging: x.aging, vt: x.vt, bin: x.bin, sloc: x.sloc, k: x.k, rows: [] };
+        if (!o) o = map[x.m] = { old: x.old, d: x.d, u: x.u, sap: 0, price: x.price, aging: x.aging, vt: x.vt, bin: x.bin, sloc: x.sloc, k: x.k, rows: [] };
         o.rows.push(x);
         if (x.q) o.sap += x.q;
         if (!o.vt && x.vt) o.vt = x.vt;
         if (o.price == null && x.price != null) o.price = x.price;
       });
       B.map = map; B.rows = rows; B.n = rows.length; B.nc = Object.keys(map).length;
+      B.short = rows.filter(function (x) { return fullOf(x.m).length; });
       return B;
     }
     function parseRows(rows) {
@@ -124,16 +154,16 @@
         for (var c = 0; c + 4 < (r || []).length; c++) if (['A', 'B', 'C', 'D', 'E'].every(function (l, j) { return String(r[c + j] || '').trim() === l; })) { if (K.A == null) 'ABCDE'.split('').forEach(function (l, j) { K[l] = c + j; }); }
       });
       var C = {
-        d: col(/full description|material description|deskripsi/), u: col(/satuan|uom|unit of measure/),
+        old: col(/kimap lama|old kimap|old material/), d: col(/full description|material description|deskripsi/), u: col(/satuan|uom|unit of measure/),
         qty: col(/^quantity|unrestricted|qty sap|^sap\b|kuantitas/), price: col(/harga satuan/), aging: col(/aging/),
         vt: col(/valuation type|^batch$/), bin: col(/storage bin|bin loc|lokasi bin|^bin/), sloc: col(/s\.? ?loc|storage location/),
         loc: col(/^(lokasi|location|field)( \d+)?$/), mro: col(/(^| )mro( \d+)?$/), prj: col(/^project( \d+)?$/), no: col(/^no( \d+)?$/)
       };
       var cur = C.price >= 0 && /us\$|usd/.test(head[C.price]) ? 'USD' : 'IDR';
-      var recs = [], locs = {}, seq = 0, kn = 0, prevA = null;
+      var recs = [], locs = {}, bad = {}, seq = 0, kn = 0, prevA = null;
       for (var r = start; r < rows.length; r++) {
         var row = rows[r] || [], m = normCode(row[codeCol]);
-        if (!CODE_RE.test(m)) continue;
+        if (!CODE_RE.test(m)) { if (/^[A-Z]?\d{6,}$/.test(m)) bad[m] = 1; continue; }
         var g = function (c) { return c >= 0 ? row[c] : null; };
         var k = null, kq = 0;
         if (K.A != null) {
@@ -142,30 +172,34 @@
         }
         var loc = C.loc >= 0 ? String(g(C.loc) || '').trim() : '';
         if (loc) locs[loc] = (locs[loc] || 0) + 1;
-        recs.push({ m: m, d: String(g(C.d) || '').trim(), u: String(g(C.u) || '').trim(), q: numv(g(C.qty)), price: numv(g(C.price)), aging: String(g(C.aging) || '').trim(),
+        recs.push({ m: m, old: normCode(g(C.old)), d: String(g(C.d) || '').trim(), u: String(g(C.u) || '').trim(), q: numv(g(C.qty)), price: numv(g(C.price)), aging: String(g(C.aging) || '').trim(),
           vt: String(g(C.vt) || '').trim(), bin: String(g(C.bin) || '').trim(), sloc: String(g(C.sloc) || '').trim(), k: k, loc: loc,
           cls: numv(g(C.mro)) ? 'MRO' : numv(g(C.prj)) ? 'Project' : '', ln: g(C.no) });
       }
       // kolom Kondisi berisi nomor urut (bukan kondisi) -> diabaikan
       if (kn > 20 && seq / kn > 0.5) recs.forEach(function (x) { x.k = null; });
-      return recs.length ? { recs: recs, locs: locs, hasQty: C.qty >= 0, cur: cur } : null;
+      return recs.length ? { recs: recs, locs: locs, hasQty: C.qty >= 0, cur: cur, bad: Object.keys(bad) } : null;
     }
 
     // ---------- deteksi KIMAP dari teks tempelan ----------
     function detect(text) {
-      var mats = S.idx ? S.idx.mats : new Map(), base = useBase() ? P.base.map : {}, seen = {}, found = [], unknown = [];
+      var mats = S.idx ? S.idx.mats : new Map(), base = useBase() ? P.base.map : {}, seen = {}, found = [], unknown = [], short = [];
       String(text || '').toUpperCase().split(/[^A-Z0-9]+/).forEach(function (t) {
         if (!t || seen[t]) return;
+        if (fullOf(t).length) { seen[t] = 1; short.push(t); return; } // terpotong: ditolak, harus KIMAP lengkap
         var known = !!mats.get(t) || has(base, t);
-        if (!known && !/^[A-Z]\d{9}$/.test(t)) return; // bukan pola KIMAP & tidak ada di data
+        if (!known && !OLD_RE.test(t) && !NEW_RE.test(t)) return; // bukan pola KIMAP & tidak ada di data
         seen[t] = 1;
         (known ? found : unknown).push(t);
       });
-      return { found: found, unknown: unknown };
+      return { found: found, unknown: unknown, short: short };
     }
+    function uniq(a) { return a.filter(function (v, i) { return a.indexOf(v) === i; }); }
     function useBase() { return P.src === 'file' && !!P.base; }
-    function snapItem(m, noBase) {
-      var o = S.idx && S.idx.mats.get(m), b = !noBase && useBase() && P.base.map[m];
+    function snapItem(m, noBase, lama) {
+      var b = !noBase && useBase() && P.base.map[m];
+      if (b && b.old) lama = b.old;
+      var o = matOf(m, lama);
       var home = {}; ((S.idx && S.idx.homePlants) || []).forEach(function (p) { home[p] = 1; });
       var hr = o ? o.rows.filter(function (r) { return home[r.plant]; }) : [];
       var vt = b && b.vt ? b.vt : (hr.map(function (r) { return r.batch; }).filter(Boolean)[0] || '');
@@ -176,16 +210,16 @@
         price: b && b.price != null ? b.price : (o && o.map != null ? Math.round(o.map) : null),
         aging: (b && b.aging) || (o && o.aging) || '', vt: vt, bin: (b && b.bin) || '', sloc: sloc,
         k0: b ? b.k : null, k: b ? b.k : null, q: null, nb: '', ket: ''
-      }, kimapInfo(m, o, b && b.d));
+      }, kimapInfo(m, o, b && b.d, lama));
       // File Base berisi qty -> qty itu jadi Qty Doc (dasar selisih); Qty SAP website disimpan sebagai pembanding
       if (b && P.base.hasQty) x.sw = o ? (o.homeStock || 0) : 0;
       return x;
     }
     // KIMAP lama / New KIMAP + deskripsi masing-masing (migrasi KIMAP)
-    function isNewK(c) { return /^\d{12}$/.test(c || ''); }
-    function kimapInfo(m, o, fileD) {
-      var nw = isNewK(m), mn = nw ? m : (o && isNewK(o.m) ? o.m : ''), mo = nw ? ((o && o.old && o.old[0]) || '') : m;
-      var od = o ? (o.oldDesc || [])[0] || '' : '';
+    function isNewK(c) { return NEW_RE.test(c || ''); }
+    function kimapInfo(m, o, fileD, lama) {
+      var nw = isNewK(m), mn = nw ? m : (o && isNewK(o.m) ? o.m : ''), mo = nw ? (lama || (o && o.old && o.old[0]) || '') : m;
+      var od = o ? (o.oldDesc || [])[0] || (nw && o.m !== m ? o.d : '') : '';
       return {
         mo: mo, mn: mn,
         dO: nw ? od : (fileD || (o && o.m === m ? o.d : od) || ''),
@@ -397,13 +431,18 @@
     function baseInfo() {
       if (P.src !== 'file') return 'Info diambil dari data SAP website: stok ' + esc(ctx.homeName()) + ' (Qty SAP), harga rata-rata stok, aging pemakaian.';
       if (!P.base) return 'Pilih file Excel. Qty di file jadi <b>Qty Doc</b> (dasar selisih); Qty SAP website tetap tampil kecil sebagai pembanding.';
-      var B = P.base, ls = Object.keys(B.locs).sort(function (a, b) { return B.locs[b] - B.locs[a]; });
+      var B = P.base, sure = B.short.filter(sureOf).length, ls = Object.keys(B.locs).sort(function (a, b) { return B.locs[b] - B.locs[a]; });
       return '<b style="color:var(--ok)">✓ ' + esc(B.name) + '</b> — sheet "' + esc(B.sheet) + '": <b>' + B.nc.toLocaleString('id-ID') + ' KIMAP</b> (' + B.n.toLocaleString('id-ID') + ' baris; KIMAP yang sama digabung)' + (B.cur === 'USD' ? ' · harga US$' : '') + ' <a href="#" data-pc="base-clear">hapus</a>' +
         '<div class="pc-opt" style="margin-top:6px">' +
         (ls.length ? '<label>Lokasi <select class="select sm" id="pcLoc"><option value="">Semua lokasi (' + B.recs.length.toLocaleString('id-ID') + ' baris)</option>' + ls.map(function (l) { return '<option value="' + esc(l) + '"' + (l === B.loc ? ' selected' : '') + '>' + esc(l) + ' (' + B.locs[l].toLocaleString('id-ID') + ' baris)</option>'; }).join('') + '</select></label>' : '') +
-        (B.hasQty ? '<label><input type="checkbox" id="pcZero"' + (B.zero ? ' checked' : '') + '> sertakan material qty 0</label>' : '') + '</div>';
+        (B.hasQty ? '<label><input type="checkbox" id="pcZero"' + (B.zero ? ' checked' : '') + '> sertakan material qty 0</label>' : '') + '</div>' +
+        (B.short.length ? '<div class="pc-warn">⚠ <b>' + B.short.length + ' baris KIMAP-nya terpotong 10 karakter</b>, padahal di data SAP 12 karakter: <span class="mono">' + esc(shortText(uniq(B.short.map(function (x) { return x.m; })))) + '</span>. ' +
+          'Physical Check belum bisa dibuat dari file ini, karena material yang berbeda bisa tergabung. ' + (sure ? '<a href="#" data-pc="base-fix">Lengkapi ' + sure + ' baris yang deskripsinya sama persis dengan SAP</a>. ' : '') +
+          (sure < B.short.length ? (B.short.length - sure) + ' baris harus diperbaiki di Excel.' : '') + '</div>' : '') +
+        (B.bad.length ? '<div class="pc-warn">⚠ ' + B.bad.length + ' KIMAP tidak dikenali dan tidak ikut: <span class="mono">' + esc(B.bad.slice(0, 8).join(', ')) + (B.bad.length > 8 ? ', …' : '') + '</span></div>' : '');
     }
     function detectHtml(r, withToggle) {
+      if (r.short.length) return '<div class="pc-warn">⚠ <b>' + r.short.length + ' KIMAP terpotong 10 karakter</b>. Pakai KIMAP 12 karakter: <span class="mono">' + esc(shortText(r.short)) + '</span></div>' + (r.found.length || r.unknown.length ? detectHtml(Object.assign({}, r, { short: [] }), withToggle) : '');
       if (!r.found.length && !r.unknown.length) return useBase() ? 'Paste kosong → akan memakai <b>semua ' + P.base.nc.toLocaleString('id-ID') + ' KIMAP</b> (' + P.base.n.toLocaleString('id-ID') + ' baris) dari file' + (P.base.loc ? ' (' + esc(P.base.loc) + (P.base.zero ? '' : ', qty &gt; 0') + ')' : '') + '.' : 'Belum ada KIMAP terdeteksi.';
       return '<b style="color:var(--ok)">' + r.found.length + ' KIMAP terdeteksi</b>' +
         (r.unknown.length ? ' · <b style="color:var(--warn)">' + r.unknown.length + ' tidak ada di data</b> <span class="mono">' + esc(r.unknown.slice(0, 12).join(', ')) + (r.unknown.length > 12 ? ', …' : '') + '</span>' +
@@ -457,6 +496,8 @@
       var codes = r.found.concat(unk && !unk.checked ? [] : r.unknown);
       if (P.src === 'file' && !P.base) { toast('Pilih file Excel dulu (atau pilih Sesuai data website)', true); return; }
       var allRows = !codes.length && useBase();
+      if (r.short.length) { toast('KIMAP terpotong, pakai 12 karakter: ' + shortText(r.short), true); return; }
+      if (allRows && P.base.short.length) { toast(P.base.short.length + ' baris di file KIMAP-nya terpotong 10 karakter. Perbaiki dulu.', true); return; }
       if (!title) { toast('Isi judul Physical Check', true); return; }
       if (!codes.length && !allRows) { toast('Paste dulu daftar KIMAP (atau pilih File Base)', true); return; }
       var id = 'PC' + Date.now().toString(36).toUpperCase();
@@ -546,7 +587,7 @@
     function needK(x) { var q = val(x, 'q'); return q != null && q !== 0 && !val(x, 'k'); }
     function drawCheck() {
       var c = P.cur, meta = c.meta, open = isOpen(meta), mg = canManage(), ed = editable(), sap = seesSap(), k = counts();
-      var pct = k.n ? Math.round(k.done / k.n * 100) : 0;
+      var pct = k.n ? Math.round(k.done / k.n * 100) : 0, cut = mg && c.qdoc ? c.items.filter(terpotong).length : 0;
       var tabs = ['Semua', 'Belum dihitung', 'Sudah dihitung'].concat(sap ? ['Selisih'] : [], sap && c.qdoc ? [SAMA] : []);
       view().innerHTML =
         '<div class="card card-pad pc-head"><div class="toolbar"><a class="btn sm" href="#/pc">← Daftar</a><div style="min-width:0;flex:1"><h3 style="margin:0">' + esc(meta.title) + '</h3>' +
@@ -561,6 +602,7 @@
         (ed && !mg ? '<button class="btn sm" data-pc="add">+ Tambah KIMAP</button>' : '') +
         (mg ? (open ? '<button class="btn sm" data-pc="add">+ Tambah KIMAP</button><button class="btn sm success" data-pc="close">Tandai Selesai</button>' : '<button class="btn sm" data-pc="reopen">Buka lagi</button>') +
           '<button class="btn sm danger" data-pc="delete">Hapus</button>' : '') + '</div>' +
+        (cut ? '<div class="pc-warn">⚠ <b>' + cut + ' KIMAP di daftar ini terpotong 10 karakter</b>, sehingga Qty SAP-nya tidak terbaca dan material yang berbeda bisa tergabung. <label class="btn sm">Perbaiki dari Excel<input type="file" id="pcFix" accept=".xlsx,.xls,.xlsm" hidden></label></div>' : '') +
         '<div class="pc-save" id="pcSave">' + saveText() + '</div>' +
         (ed ? '<div class="pc-legend small muted">Kondisi: ' + Object.keys(KOND).map(function (l) { return '<b>' + l + '</b> ' + KOND[l]; }).join(' · ') + '</div>' : '') +
         '</div>' +
@@ -605,11 +647,14 @@
     // 1 foto per KIMAP, dikompres di HP sebelum dikirim (±50–120 KB) & disimpan terenkripsi, satu file per foto.
     // Terkunci bila Qty Aktual kosong / 0 — terbuka lagi setelah diisi > 0.
     function fotoPath(id, m, stamp) { return 'data/pcf/' + id + '/' + String(m).replace(/[^A-Z0-9_-]/gi, '_') + '_' + stamp + '.js'; }
+    // KIMAP yang dikoreksi: file fotonya tetap memakai nama lama (x.fm)
+    function fotoOf(x) { return fotoPath(P.cur.id, x.fm || x.m, x.f); }
+    function fotoLain(x) { var p = fotoOf(x); return P.cur.items.some(function (y) { return y !== x && y.f && fotoOf(y) === p; }); } // file foto dipakai baris lain juga
     function fotoHtml(x, ed) {
       var busy = P.fbusy[x.m], q = val(x, 'q'), open = q != null && q > 0;
       if (busy) return '<span class="pc-f-busy">' + esc(busy) + '</span>';
       if (x.f) {
-        var path = fotoPath(P.cur.id, x.m, x.f), src = P.fotos[path];
+        var path = fotoOf(x), src = P.fotos[path];
         if (!src) loadFoto(path, x.m);
         return '<div class="pc-foto">' + (src ? '<img src="' + src + '" alt="Foto ' + esc(x.m) + '" data-pcfv="' + esc(x.m) + '" title="Klik untuk memperbesar">' : '<span class="pc-f-load">📷 memuat…</span>') +
           (ed ? '<button type="button" class="icon-btn pc-f-del" data-pcfd="' + esc(x.m) + '" title="Hapus foto">✕</button>' : '') + '</div>' +
@@ -635,7 +680,7 @@
           src = d && d.img;
           if (src && root.Store) root.Store.set('pcf:' + path, src).catch(function () {});
         }
-        if (src) { P.fotos[path] = src; setFotoCell(m); }
+        if (src) { P.fotos[path] = src; if (P.cur) P.cur.items.forEach(function (y) { if (y.m === m || (y.f && fotoOf(y) === path)) setFotoCell(y.m); }); }
       } catch (e) { /* abaikan — dicoba lagi saat tampil ulang */ }
       finally { if (!P.fotos[path]) setTimeout(function () { delete P.fload[path]; }, 20000); }
     }
@@ -665,13 +710,13 @@
       if (!(val(x, 'q') > 0)) { toast('Isi Qty Aktual lebih dari 0 dulu untuk menambah foto', true); return; }
       P.fbusy[m] = 'Mengompres…'; setFotoCell(m);
       try {
-        var img = await compressFoto(file), stamp = Date.now().toString(36), path = fotoPath(id, m, stamp), old = x.f ? fotoPath(id, m, x.f) : null;
+        var img = await compressFoto(file), stamp = Date.now().toString(36), path = fotoPath(id, m, stamp), old = x.f && !fotoLain(x) ? fotoOf(x) : null;
         P.fbusy[m] = 'Mengunggah ' + Math.round(img.length * 0.75 / 1024) + ' KB…'; setFotoCell(m);
         var specs = [
           { path: path, varName: 'MW_PCF', note: 'Foto Physical Check', mutate: function () { return { m: m, img: img, by: me(), at: new Date().toISOString() }; } },
           { path: itemsPath(id), varName: 'MW_PCI', note: 'Physical Check ' + id, mutate: function (cur) {
             if (!cur) throw new Error('Physical Check sudah dihapus');
-            cur.items.forEach(function (it) { if (it.m === m) it.f = stamp; });
+            cur.items.forEach(function (it) { if (it.m === m) { it.f = stamp; delete it.fm; } });
             return cur;
           } }
         ];
@@ -681,7 +726,7 @@
         if (root.Store) root.Store.set('pcf:' + path, img).catch(function () {});
         if (P.cur && P.cur.id === id) {
           var fresh = out[itemsPath(id)];
-          if (fresh) mergeRemote(fresh.items); else x.f = stamp;
+          if (fresh) mergeRemote(fresh.items); else { x.f = stamp; delete x.fm; }
         }
         toast('Foto ' + m + ' tersimpan');
       } catch (e) { toast('Foto gagal disimpan: ' + e.message, true); }
@@ -691,17 +736,16 @@
       var x = findItem(m), id = P.cur && P.cur.id;
       if (!x || !x.f || !editable()) return;
       if (!confirm('Hapus foto ' + m + '?')) return;
-      var path = fotoPath(id, m, x.f), stamp = x.f;
+      var path = fotoOf(x), stamp = x.f;
       P.fbusy[m] = 'Menghapus…'; setFotoCell(m);
       try {
-        var out = await pass().atomicMulti([
-          { path: path, del: true },
+        var out = await pass().atomicMulti((fotoLain(x) ? [] : [{ path: path, del: true }]).concat([
           { path: itemsPath(id), varName: 'MW_PCI', note: 'Physical Check ' + id, mutate: function (cur) {
             if (!cur) throw new Error('Physical Check sudah dihapus');
-            cur.items.forEach(function (it) { if (it.m === m && it.f === stamp) delete it.f; });
+            cur.items.forEach(function (it) { if (it.m === m && it.f === stamp) { delete it.f; delete it.fm; } });
             return cur;
           } }
-        ], 'Physical Check: hapus foto ' + m + ' (' + me() + ')');
+        ]), 'Physical Check: hapus foto ' + m + ' (' + me() + ')');
         delete P.fotos[path];
         if (P.cur && P.cur.id === id && out[itemsPath(id)]) mergeRemote(out[itemsPath(id)].items);
       } catch (e) { toast('Gagal menghapus foto: ' + e.message, true); }
@@ -709,7 +753,7 @@
     }
     function viewFoto(m) {
       var x = findItem(m); if (!x || !x.f) return;
-      var src = P.fotos[fotoPath(P.cur.id, m, x.f)]; if (!src) return;
+      var src = P.fotos[fotoOf(x)]; if (!src) return;
       var ov = document.createElement('div');
       ov.className = 'pc-f-ov';
       ov.innerHTML = '<figure><img src="' + src + '" alt="Foto ' + esc(m) + '"><figcaption>' + esc(m) + ' — ' + esc(dsc(x)) + '</figcaption></figure>';
@@ -777,7 +821,7 @@
       if (!cf) return null;
       var codes = cf(code);
       for (var i = 0; i < codes.length; i++) { x = findItem(codes[i]); if (x) return x; }
-      return P.cur.items.filter(function (it) { return cf(codeOf(it)).indexOf(code) >= 0; })[0] || null;
+      return P.cur.items.filter(function (it) { return it.mo === code || it.mn === code || pernah(it, code) || cf(codeOf(it)).indexOf(code) >= 0; })[0] || null;
     }
     function codeFromText(text) {
       var toks = String(text || '').toUpperCase().split(/[^A-Z0-9]+/).filter(function (t) { return t.length >= 6; });
@@ -785,7 +829,7 @@
       for (i = 0; i < toks.length; i++) { x = itemFor(toks[i]); if (x) return { code: toks[i], x: x }; }
       var mats = S.idx ? S.idx.mats : null;
       for (i = 0; i < toks.length; i++) if (mats && mats.has(toks[i])) return { code: toks[i], x: null };
-      for (i = 0; i < toks.length; i++) if (/^[A-Z]\d{9}$/.test(toks[i])) return { code: toks[i], x: null };
+      for (i = 0; i < toks.length; i++) if (OLD_RE.test(toks[i]) || NEW_RE.test(toks[i])) return { code: toks[i], x: null };
       return null;
     }
     function scanMsg(html, kind) {
@@ -812,6 +856,7 @@
         else if (a === 'manual') manualCode();
         else if (a === 'again') { SC.skip = null; resumeScan(); }
         else if (a === 'add') addFromScan(b.getAttribute('data-code'));
+        else if (a === 'pick') onScan(b.getAttribute('data-code'));
       });
       ov.querySelector('[data-sc="file"]').addEventListener('change', function (e) { var f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) scanFile(f); });
       ov.querySelector('#pcScanCode').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); manualCode(); } });
@@ -882,6 +927,13 @@
         return;
       }
       if (hit.x) { afterScan(hit, true); return; }
+      var full = fullOf(hit.code);
+      if (full.length) {
+        scanMsg('<b>' + esc(hit.code) + '</b> terpotong 10 karakter. Pilih KIMAP yang sesuai dengan barangnya:<div class="pc-scan-act">' + full.slice(0, 8).map(function (m) {
+          return '<button class="btn sm" data-sc="pick" data-code="' + esc(m) + '">' + esc(m + ' — ' + S.idx.mats.get(m).d) + '</button>';
+        }).join('') + '<button class="btn sm primary" data-sc="again">Scan lagi</button></div>', 'warn');
+        return;
+      }
       var o = S.idx && S.idx.mats ? S.idx.mats.get(hit.code) : null, open = isOpen(P.cur.meta);
       scanMsg('<b>' + esc(hit.code) + '</b>' + (o && o.d ? ' — ' + esc(o.d) : '') + '<br>belum ada di daftar Physical Check ini.' +
         '<div class="pc-scan-act">' + (editable() ? '<button class="btn sm success" data-sc="add" data-code="' + esc(hit.code) + '">+ Tambahkan &amp; isi</button>' : '<span class="small muted">Physical Check sudah selesai / akun ini hanya melihat.</span>') +
@@ -1068,6 +1120,8 @@
       if (fs) fs.addEventListener('change', function () { P.filt = fs.value; document.getElementById('pcBody').innerHTML = rowsHtml(); });
       var dsel = document.getElementById('pcDsel');
       if (dsel) dsel.addEventListener('change', function () { try { localStorage.setItem('mw-pc-desc-' + P.cur.id, dsel.value); } catch (e) {} document.getElementById('pcBody').innerHTML = rowsHtml(); });
+      var fx = document.getElementById('pcFix');
+      if (fx) fx.addEventListener('change', function () { var f = fx.files && fx.files[0]; fx.value = ''; if (f) readFix(f); });
       var body = document.getElementById('pcBody');
       body.addEventListener('input', function (e) {
         var t = e.target; if (!t.matches || !t.matches('[data-pcf]')) return;
@@ -1151,7 +1205,7 @@
           { path: itemsPath(id), varName: 'MW_PCI', note: 'Physical Check ' + id, mutate: function (cur) {
             if (!cur) throw new Error('Physical Check sudah dihapus');
             cur.items.forEach(function (x) {
-              var p = batch[x.m]; if (!p) return;
+              var key = has(batch, x.m) ? x.m : (x.o || []).filter(function (m) { return has(batch, m); })[0], p = key && batch[key]; if (!p) return; // x.o: isian dari HP yang belum memuat ulang
               Object.keys(p).forEach(function (f) { if (FIELDS.indexOf(f) >= 0) x[f] = p[f]; });
               if (x.q === 0) x.k = null;
               x.by = by; x.at = now;
@@ -1167,7 +1221,7 @@
             var meta = cur.list.filter(function (c) { return c.id === id; })[0];
             if (meta) { meta.done = done; meta.n = items.length; meta.lastAt = now; }
             keys.forEach(function (key) {
-              var x = items.filter(function (it) { return it.m === key; })[0];
+              var x = items.filter(function (it) { return pernah(it, key); })[0];
               if (!x) return;
               var m = codeOf(x), L = cur.last[m], rs = items.filter(function (it) { return codeOf(it) === m && it.q != null; });
               if (!rs.length) { if (L && L[2] === id) delete cur.last[m]; }
@@ -1188,6 +1242,8 @@
           var meta = P.idx.list.filter(function (c) { return c.id === id; })[0]; if (meta) P.cur.meta = meta;
           items.forEach(refreshRow); refreshProgress();
         }
+        var hilang = keys.filter(function (key) { return !items.some(function (it) { return pernah(it, key); }); });
+        if (hilang.length) toast('Isian ' + hilang.slice(0, 5).join(', ') + (hilang.length > 5 ? ', …' : '') + ' tidak tersimpan karena barisnya sudah tidak ada di daftar', true);
         void out;
       } catch (e) {
         P.err = e.message;
@@ -1280,8 +1336,11 @@
       if (!text) return;
       var r = detect(text), have = {};
       P.cur.items.forEach(function (x) { have[x.m] = 1; have[codeOf(x)] = 1; });
-      var codes = r.found.concat(r.unknown).filter(function (m) { return !have[m]; });
-      if (!codes.length) { toast('Tidak ada KIMAP baru (semua sudah ada di daftar)', true); return; }
+      var codes = r.found.concat(r.unknown).filter(function (m) { return !have[m]; }), sama = [];
+      codes = codes.filter(function (m) { var x = itemFor(m); if (x) sama.push(m + ' = ' + codeOf(x)); return !x; }); // KIMAP lama / baru dari baris yang sudah ada
+      var cut = [r.short.length ? r.short.length + ' KIMAP terpotong tidak ditambahkan, pakai 12 karakter: ' + shortText(r.short) : '',
+        sama.length ? sama.length + ' material sudah ada di daftar dengan KIMAP lain: ' + sama.slice(0, 5).join(', ') + (sama.length > 5 ? ', …' : '') : ''].filter(Boolean).join('. ');
+      if (!codes.length) { toast(cut || 'Tidak ada KIMAP baru (semua sudah ada di daftar)', true); return; }
       var id = P.cur.id, add = codes.map(addItem), n = 0;
       loading('Menambah ' + codes.length + ' KIMAP…');
       try {
@@ -1295,17 +1354,222 @@
             var meta = cur.list.filter(function (c) { return c.id === id; })[0]; if (meta) meta.n = n; P.idx = cur; return cur;
           } }
         ], 'Physical Check: tambah ' + codes.length + ' KIMAP ke "' + P.cur.meta.title + '" (' + me() + ')');
-        toast(codes.length + ' KIMAP ditambahkan' + (r.unknown.length ? ' (' + r.unknown.length + ' tidak ada di data)' : ''));
+        toast(codes.length + ' KIMAP ditambahkan' + (r.unknown.length ? ' (' + r.unknown.length + ' tidak ada di data)' : '') + (cut ? '. ' + cut : ''), !!cut);
         await renderCheck(id);
       } catch (e) { toast('Gagal: ' + e.message, true); }
       finally { loading(false); }
+    }
+    // ---------- Perbaiki KIMAP terpotong dari Excel (Owner / Co-Owner, check berbasis Excel) ----------
+    // Tabel dikenali dari judul kolomnya, nama & urutan sheet bebas:
+    //   "KIMAP Website" + "KIMAP Benar"      -> koreksi: KIMAP & deskripsi diganti, hasil hitung tetap
+    //   "Baris Website Lama" + "KIMAP Benar" -> pecah: baris gabungan diganti satu baris per KIMAP, belum dihitung
+    //                                           ("Usulan Qty PC" terisi = hasil hitung gabungan dibagi per KIMAP)
+    //   "KIMAP" + "Qty Doc"                  -> tambah: baris baru, belum dihitung
+    //   "KIMAP di baris Tambahan" + "KIMAP Benar" -> gabung: material yang sama sudah dihitung petugas di baris Tambahan memakai
+    //                                           KIMAP lama; hasil hitungnya pindah ke KIMAP yang benar, baris Tambahan itu dikeluarkan
+    // Qty SAP website selalu diambil ulang dari data SAP: KIMAP lengkap dulu, lalu KIMAP lama.
+    function terpotong(x) { return fullOf(codeOf(x)).length > 0; }
+    function parseFix(buf) {
+      var wb = root.XLSX.read(buf, { type: 'array' }), F = { koreksi: [], pecah: [], tambah: [], gabung: [] };
+      wb.SheetNames.forEach(function (sn) {
+        var rows = root.XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: null, blankrows: false }), h = -1;
+        for (var i = 0; i < Math.min(rows.length, 15) && h < 0; i++) if (rows[i].some(function (v) { return /^kimap (lama|benar)/i.test(String(v || '').trim()); })) h = i;
+        if (h < 0) return;
+        var head = rows[h].map(function (v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().toLowerCase(); });
+        function col(re) { for (var c = 0; c < head.length; c++) if (re.test(head[c])) return c; return -1; }
+        var cN = col(/^kimap benar/), cO = col(/^(kimap website|baris website lama)/), cT = col(/^kimap (di )?(baris )?tambahan/), jenis = 'tambah';
+        if (cN >= 0 && cT >= 0) { jenis = 'gabung'; cO = cT; }
+        else if (cN >= 0 && cO >= 0) jenis = /^baris/.test(head[cO]) ? 'pecah' : 'koreksi';
+        else { cN = col(/^kimap$/); cO = -1; }
+        if (cN < 0) return;
+        var web = jenis === 'koreksi', cD = web ? col(/^deskripsi sap/) : col(/^deskripsi/), cDoc = web ? col(/^qty doc/) : col(/^qty doc(?! website)/);
+        var cL = col(/^kimap lama/), cU = col(/^(uom|satuan)$/), cS = col(/s\.? ?loc/), cB = col(/^storage bin/), cA = col(/^aging/), cP = col(/^harga satuan/), cStok = web ? col(/^stok/) : cDoc, cPc = col(/^qty pc/), cUsul = col(/^usulan qty pc/);
+        rows.slice(h + 1).forEach(function (r) {
+          function t(c) { var v = c < 0 || r[c] == null ? '' : String(r[c]).trim(); return v === '-' ? '' : v; }
+          var k = normCode(r[cN]);
+          if (CODE_RE.test(k)) F[jenis].push({ k: k, dari: normCode(t(cO)), lama: normCode(t(cL)), d: t(cD), u: t(cU), sloc: t(cS), bin: t(cB), aging: t(cA),
+            price: numv(r[cP]), doc: numv(r[cDoc]), stok: numv(r[cStok]), pc: numv(r[cPc]), usul: numv(r[cUsul]) });
+        });
+      });
+      return F;
+    }
+    function fixRow(x, r) {
+      var o = matOf(r.k, r.lama), y = Object.assign({}, x, kimapInfo(r.k, o, r.d || x.d, r.lama), { m: r.k, o: uniq((x.o || []).concat(x.m)), d: r.d || x.d, sw: o ? o.homeStock || 0 : 0 });
+      if (x.c) y.c = r.k;
+      if (x.f) y.fm = x.fm || x.m;
+      return y;
+    }
+    function newRow(r, old) {
+      var x = snapItem(r.k, true, r.lama);
+      Object.assign(x, kimapInfo(r.k, matOf(r.k, r.lama), r.d || x.d, r.lama), { sw: x.sap || 0, sap: r.doc || 0, price: r.price, d: r.d || x.d, u: r.u || x.u, sloc: r.sloc || x.sloc, bin: r.bin,
+        aging: r.aging || (old && old.aging) || x.aging });
+      if (r.lama) x.mo = r.lama;
+      if (old && r.usul != null) { // penghitung, waktu & foto tetap dari hasil hitung gabungan
+        ['by', 'at', 'fa', 'fb', 'f'].forEach(function (f) { if (old[f]) x[f] = old[f]; });
+        if (old.f) x.fm = old.fm || old.m;
+        x.q = r.usul; x.k = r.usul ? old.k : null;
+        x.ket = ((old.ket || '') + ' (hasil hitung gabungan, perlu konfirmasi per KIMAP)').trim();
+      }
+      return x;
+    }
+    // b = baris dengan KIMAP yang benar, t = baris Tambahan untuk material yang sama. Qty Doc, harga & aging tetap dari b,
+    // hasil hitung dari t bila b belum dihitung / 0. null = keduanya berisi angka yang berbeda, harus diputuskan orang.
+    function gabungRow(b, t) {
+      if (b.q > 0 && t.q != null && t.q !== b.q) return null;
+      var y = Object.assign({}, b), pakai = t.q != null && !(b.q > 0);
+      var teks = function (a, c) { return uniq([a, c].map(function (v) { return String(v || '').trim(); }).filter(Boolean)).join('; '); };
+      if (pakai) {
+        y.q = t.q; y.k = t.k || null;
+        ['by', 'at', 'fa', 'fb'].forEach(function (f) { if (t[f]) y[f] = t[f]; else delete y[f]; });
+      }
+      y.nb = t.nb || b.nb || ''; y.ket = teks(t.ket, b.ket);
+      if (t.f && (pakai || !b.f)) { y.f = t.f; y.fm = t.fm || t.m; }
+      y.o = uniq((b.o || []).concat(t.o || [], t.m === b.m ? [] : t.m));
+      if (OLD_RE.test(codeOf(t))) { if (!y.mo) y.mo = codeOf(t); if (!y.dO) y.dO = t.dO || t.d || ''; } // KIMAP & deskripsi lama tetap bisa dicari
+      return y;
+    }
+    // hitung hasil perbaikan tanpa menyimpan: { items, ch: [{ t, a: sebelum, b: sesudah, g: baris Tambahan yang digabung }], err, warn }
+    function applyFix(items, F) {
+      var R = { items: [], ch: [], err: [], warn: [] }, ada = {}, baru = {}, kor = {}, pec = {}, gab = {};
+      items.forEach(function (x) { ada[codeOf(x)] = 1; });
+      F.koreksi.concat(F.pecah, F.tambah).forEach(function (r) { if (baru[r.k]) R.err.push(r.k + ' muncul lebih dari sekali di Excel'); baru[r.k] = 1; });
+      F.gabung.forEach(function (r) { if (gab[r.dari]) R.err.push(r.dari + ' muncul lebih dari sekali di tabel gabung'); gab[r.dari] = 1; });
+      F.koreksi.concat(F.pecah).forEach(function (r) {
+        if (ada[r.dari] && ada[r.k] && !gab[r.k]) R.err.push(r.k + ' sudah punya baris sendiri di daftar, padahal ' + r.dari + ' masih ada');
+        else if (!ada[r.dari] && ada[r.k]) R.warn.push(r.k + ' sudah diperbaiki sebelumnya');
+        else if (!ada[r.dari]) R.err.push(r.dari + ' tidak ada di daftar');
+      });
+      F.koreksi.forEach(function (r) { if (kor[r.dari]) R.err.push(r.dari + ' muncul lebih dari sekali di tabel koreksi'); kor[r.dari] = r; });
+      F.pecah.forEach(function (r) { if (kor[r.dari]) R.err.push(r.dari + ' ada di tabel koreksi dan tabel pecah'); (pec[r.dari] = pec[r.dari] || []).push(r); });
+      function beda(m, l, web, xl) { if (xl != null && xl !== web) R.warn.push(m + ': ' + l + ' di website ' + (web == null ? 'kosong' : nf(web)) + ', di Excel ' + nf(xl)); }
+      function put(t, a, b, r) {
+        R.items.push(b); R.ch.push({ t: t, a: a, b: b });
+        if (a) beda(a.m, 'Qty PC', a.q, r.pc);
+        if (t === 'Koreksi') beda(a.m, 'Qty Doc', a.sap, r.doc);
+        if (!matOf(r.k, r.lama)) R.warn.push(r.k + ' tidak ada di data SAP website, Qty SAP diisi 0'); else beda(r.k, 'stok SAP', b.sw, r.stok);
+      }
+      items.forEach(function (x) {
+        if (kor[x.m]) put('Koreksi', x, fixRow(x, kor[x.m]), kor[x.m]);
+        else if (pec[x.m]) {
+          var usul = pec[x.m].filter(function (r) { return r.usul != null; });
+          if (usul.length) beda(x.m, 'hasil hitung gabungan', x.q, usul.reduce(function (n, r) { return n + r.usul; }, 0));
+          pec[x.m].forEach(function (r) { put('Pecah', x, newRow(r, x), r); });
+        } else R.items.push(x);
+      });
+      F.tambah.forEach(function (r) { if (ada[r.k]) R.warn.push(r.k + ' sudah ada di daftar, tidak ditambahkan lagi'); else put('Tambah', null, newRow(r), r); });
+      F.gabung.forEach(function (r) {
+        var t = items.filter(function (x) { return codeOf(x) === r.dari; })[0], b = R.items.filter(function (x) { return x !== t && codeOf(x) === r.k; })[0];
+        if (!t) { R.warn.push(r.dari + ' sudah tidak ada di daftar, tidak digabung'); return; }
+        if (!t.add) { R.err.push(r.dari + ' bukan baris Tambahan, tidak bisa digabung'); return; }
+        if (!b) { R.err.push(r.k + ' tidak ada di daftar, padahal menjadi tujuan gabungan ' + r.dari); return; }
+        var y = gabungRow(b, t), c = R.ch.filter(function (x) { return x.b === b; })[0];
+        if (!y) { R.err.push(r.k + ' dihitung ' + nf(b.q) + ', tetapi di baris Tambahan ' + r.dari + ' dihitung ' + nf(t.q) + '. Samakan dulu.'); return; }
+        R.items[R.items.indexOf(b)] = y; R.items.splice(R.items.indexOf(t), 1);
+        if (c) { c.b = y; c.g = t; } else R.ch.push({ t: 'Gabung', a: b, b: y, g: t });
+      });
+      // baris Tambahan lain yang ternyata material yang sama: diberi tahu, tidak digabung sendiri
+      R.items.filter(function (x) { return x.add; }).forEach(function (t) {
+        var m = codeOf(t), o = matOf(m), b = R.items.filter(function (x) { return x !== t && (codeOf(x) === m || x.mo === m || (o && o.m !== m && codeOf(x) === o.m)); })[0];
+        if (b) R.warn.push(m + ' (baris Tambahan) adalah material yang sama dengan ' + codeOf(b) + ' dan tetap tercatat dua kali');
+      });
+      R.err = uniq(R.err); R.warn = uniq(R.warn);
+      return R;
+    }
+    function fixStats(items) {
+      var c = { 'Total KIMAP': items.length, 'Belum dihitung': 0, 'Match': 0, 'Sama SAP': 0, 'Selisih Kurang': 0, 'Selisih Lebih': 0 }, n = {};
+      items.forEach(function (x) { var s = statusOf(x), m = codeOf(x); c[s] = (c[s] || 0) + 1; n[m] = (n[m] || 0) + 1; });
+      c['KIMAP terpotong'] = items.filter(terpotong).length;
+      c['KIMAP ganda'] = Object.keys(n).filter(function (m) { return n[m] > 1; }).length;
+      c['Baris dengan keterangan [Doc: …]'] = items.filter(function (x) { return x.parts; }).length;
+      return c;
+    }
+    function readFix(file) {
+      loading('Membaca ' + file.name + '…');
+      file.arrayBuffer().then(function (buf) {
+        var F = parseFix(new Uint8Array(buf));
+        if (!F.koreksi.length && !F.pecah.length && !F.tambah.length && !F.gabung.length) throw new Error('kolom "KIMAP Benar" / "KIMAP Lama" tidak ditemukan');
+        var R = applyFix(P.cur.items, F);
+        openFix({ file: file.name, F: F, R: R, awal: fixStats(P.cur.items), akhir: fixStats(R.items) });
+      }).catch(function (e) { toast('Excel gagal dibaca: ' + e.message, true); }).then(function () { loading(false); });
+    }
+    function openFix(X) {
+      var R = X.R, ov = document.createElement('div'), n = function (t) { return R.ch.filter(function (c) { return c.t === t; }).length; };
+      var lama = uniq(R.ch.filter(function (c) { return c.t === 'Pecah'; }).map(function (c) { return c.a; })), dik = R.ch.filter(function (c) { return c.a; }), gab = R.ch.filter(function (c) { return c.g; }).length;
+      var sapA = uniq(dik.map(function (c) { return c.a; })).filter(function (x) { return x.sw > 0; }).length, sapB = dik.filter(function (c) { return c.b.sw > 0; }).length;
+      var li = function (a) { return '<ul>' + a.slice(0, 200).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>'; };
+      ov.className = 'pw-modal pc-entry pc-fix';
+      ov.innerHTML = '<div class="card card-pad" role="dialog" aria-label="Perbaiki KIMAP"><h3 style="margin:0">' + (X.selesai ? '✓ KIMAP sudah diperbaiki' : 'Perbaiki KIMAP dari Excel') + '</h3><div class="small muted">' + esc(X.file) + '</div>' +
+        '<p>' + n('Koreksi') + ' KIMAP dikoreksi, hasil hitung yang sudah ada tetap dipakai. ' + lama.length + ' baris gabungan diganti ' + n('Pecah') + ' baris, satu per KIMAP. ' + n('Tambah') + ' material ditambahkan.' +
+          (gab ? ' ' + gab + ' baris Tambahan digabung: hasil hitungnya pindah ke KIMAP yang benar, lalu barisnya dikeluarkan dari daftar.' : '') + '</p>' +
+        (R.err.length ? '<div class="pc-warn"><b>Belum bisa diterapkan:</b>' + li(R.err) + '</div>' : '') +
+        '<table class="grid"><thead><tr><th></th><th class="num">Sebelum</th><th class="num">Sesudah</th></tr></thead><tbody>' + Object.keys(X.akhir).map(function (k) {
+          return '<tr><td>' + esc(k) + '</td><td class="num">' + nf(X.awal[k] || 0) + '</td><td class="num"><b>' + nf(X.akhir[k]) + '</b></td></tr>';
+        }).join('') + '<tr><td>Qty SAP terbaca (baris yang dikoreksi &amp; dipecah)</td><td class="num">' + nf(sapA) + '</td><td class="num"><b>' + nf(sapB) + '</b> dari ' + nf(dik.length) + '</td></tr></tbody></table>' +
+        (R.warn.length ? '<details class="small"><summary>' + R.warn.length + ' catatan perbedaan website &amp; Excel (yang dipakai: hasil hitung &amp; stok di website)</summary>' + li(R.warn) + '</details>' : '') +
+        (!isOpen(P.cur.meta) ? '<div class="small muted">Physical Check ini berstatus Selesai. Klik <b>Buka lagi</b> supaya baris yang belum dihitung bisa diisi.</div>' : '') +
+        '<div class="pc-e-btns" style="margin-top:12px"><button class="btn" data-fx="tutup">' + (X.selesai ? 'Tutup' : 'Batal') + '</button><button class="btn" data-fx="unduh">Unduh daftar perubahan</button>' +
+        (X.selesai ? '' : '<button class="btn primary" data-fx="terapkan"' + (R.err.length || !R.ch.length ? ' disabled' : '') + '>Terapkan ke website</button>') + '</div></div>';
+      document.body.appendChild(ov);
+      ov.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-fx]'), a = b && b.getAttribute('data-fx');
+        if (a === 'tutup') ov.remove();
+        else if (a === 'unduh') saveFixList(X);
+        else if (a === 'terapkan') { ov.remove(); saveFix(X); }
+      });
+    }
+    async function saveFix(X) {
+      if (ctx.notAuth && ctx.notAuth()) { toast(ctx.notAuth(), true); return; }
+      if (hasPending()) { toast('Tunggu sampai semua isian tersimpan, lalu ulangi', true); schedule(10); return; }
+      var id = P.cur.id, title = P.cur.meta.title, R = null;
+      loading('Memperbaiki KIMAP…');
+      try {
+        await pass().atomicMulti([
+          { path: itemsPath(id), varName: 'MW_PCI', note: 'Physical Check ' + id, mutate: function (cur) {
+            if (!cur) throw new Error('Physical Check sudah dihapus');
+            X.awal = fixStats(cur.items);
+            R = applyFix(cur.items, X.F); // dihitung ulang dari isi terbaru, bukan dari pratinjau
+            if (R.err.length) throw new Error(R.err[0]);
+            cur.items = R.items; return cur;
+          } },
+          { path: IDX, varName: 'MW_PC', note: 'Physical Check — daftar', mutate: function (cur) {
+            var meta = cur.list.filter(function (c) { return c.id === id; })[0], L = cur.last || (cur.last = {}), dulu = {};
+            if (meta) { meta.n = R.items.length; meta.done = R.items.filter(function (x) { return x.q != null; }).length; }
+            // "terakhir dicek" di Cari Material ikut pindah ke KIMAP yang benar
+            R.ch.forEach(function (c) { [c.a, c.g].forEach(function (x) { var m = x && codeOf(x); if (m && L[m] && L[m][2] === id) { dulu[m] = L[m]; delete L[m]; } }); });
+            R.ch.forEach(function (c) {
+              var dari = c.g && c.b.at === c.g.at ? [c.g, c.a] : [c.a, c.g], m = codeOf(c.b);
+              var l = dari.map(function (x) { return x && dulu[codeOf(x)]; }).filter(Boolean)[0];
+              if (l && c.b.q != null && (!L[m] || L[m][0] <= l[0])) L[m] = [l[0], c.b.q, id, l[3], l[4], c.b.k || ''];
+            });
+            P.idx = cur; return cur;
+          } }
+        ], 'Physical Check: ubah ' + X.R.ch.length + ' KIMAP "' + title + '" (' + me() + ')');
+        var lama = uniq(R.ch.filter(function (c) { return c.t === 'Pecah'; }).map(function (c) { return c.a; })), gab = R.ch.filter(function (c) { return c.g; }).map(function (c) { return c.g; });
+        if (ctx.audit && lama.concat(gab).length) await ctx.audit('Physical Check', title + ' · ' + [lama.length && lama.length + ' baris gabungan diganti satu baris per KIMAP',
+          gab.length && gab.length + ' baris Tambahan digabung ke KIMAP yang benar'].filter(Boolean).join(', '), { id: id, items: lama.concat(gab) });
+        await renderCheck(id);
+        X.R = R; X.akhir = fixStats(P.cur.items); X.selesai = true;
+        openFix(X);
+      } catch (e) { toast('Gagal memperbaiki: ' + e.message, true); }
+      finally { loading(false); }
+    }
+    function saveFixList(X) {
+      var H = ['No', 'Tindakan', 'KIMAP sebelum', 'KIMAP sesudah', 'KIMAP Lama', 'Deskripsi sebelum', 'Deskripsi sesudah', 'UoM', 'Qty Doc sebelum', 'Qty Doc sesudah', 'Qty SAP sebelum', 'Qty SAP sesudah',
+        'Qty PC sebelum', 'Baris Tambahan yang digabung', 'Qty PC baris Tambahan', 'Qty PC sesudah', 'Kondisi', 'Status sebelum', 'Status sesudah', 'Keterangan', 'Diisi oleh'];
+      var U = root.XLSX.utils, wb = U.book_new(), ws = U.aoa_to_sheet([H].concat(X.R.ch.map(function (c, i) {
+        var a = c.a || {}, b = c.b, g = c.g;
+        return [i + 1, c.t, c.a ? codeOf(a) : '', codeOf(b), b.mo || '', a.d || '', b.d, b.u, a.sap, b.sap, a.sw, b.sw, a.q, g ? codeOf(g) : '', g ? g.q : null, b.q, b.k || '', c.a ? statusOf(a) : '', statusOf(b), b.ket || '', b.by || ''];
+      })));
+      ws['!cols'] = [5, 10, 14, 14, 14, 42, 42, 7, 10, 10, 10, 10, 10, 16, 10, 10, 8, 15, 15, 40, 14].map(function (w) { return { wch: w }; });
+      U.book_append_sheet(wb, ws, 'Perubahan');
+      root.XLSX.writeFile(wb, 'Daftar perubahan KIMAP - ' + P.cur.meta.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.xlsx');
     }
     async function remove() {
       var c = P.cur, k = counts();
       if (!confirm('Hapus Physical Check "' + c.meta.title + '"?\n' + k.done + ' dari ' + k.n + ' hasil hitung ikut terhapus.')) return;
       loading('Menghapus…');
       try {
-        await pass().atomicMulti(c.items.filter(function (x) { return x.f; }).map(function (x) { return { path: fotoPath(c.id, x.m, x.f), del: true }; }).concat([
+        await pass().atomicMulti(uniq(c.items.filter(function (x) { return x.f; }).map(fotoOf)).map(function (f) { return { path: f, del: true }; }).concat([
           { path: itemsPath(c.id), del: true },
           { path: IDX, varName: 'MW_PC', note: 'Physical Check — daftar', mutate: function (cur) {
             cur = cur || emptyIdx();
@@ -1440,6 +1704,7 @@
       var a = b.getAttribute('data-pc');
       if (a === 'create') create();
       else if (a === 'base-clear') { e.preventDefault(); P.base = null; var f = document.getElementById('pcBase'); if (f) f.value = ''; document.getElementById('pcBaseInfo').innerHTML = baseInfo(); refreshDetect(); }
+      else if (a === 'base-fix') { e.preventDefault(); P.base.short.forEach(function (x) { var m = sureOf(x); if (m) x.m = m; }); rebuildBase(P.base); document.getElementById('pcBaseInfo').innerHTML = baseInfo(); refreshDetect(); }
       else if (a === 'filt') { P.filt = b.getAttribute('data-v'); drawCheck(); }
       else if (a === 'scan') openScanner();
       else if (a === 'excel') exportExcel();
@@ -1456,7 +1721,7 @@
       }
     });
     window.addEventListener('beforeunload', function (e) { if (hasPending()) { e.preventDefault(); e.returnValue = ''; } });
-    window.addEventListener('hashchange', function () { closeScanner(); closeEntry(); if (ctx.route() !== 'pc') stopPoll(); });
+    window.addEventListener('hashchange', function () { closeScanner(); closeEntry(); document.querySelectorAll('.pc-fix').forEach(function (el) { el.remove(); }); if (ctx.route() !== 'pc') stopPoll(); });
     document.addEventListener('visibilitychange', function () { if (!document.hidden && ctx.route() === 'pc' && P.poll) { stopPoll(); poll().catch(function () {}).then(startPoll); } });
 
     return { render: render, loadIndex: loadIndex, lastOf: lastOf, hasPending: hasPending, flush: flush, kondLabel: function (k) { return KONDL[k] || ''; } };

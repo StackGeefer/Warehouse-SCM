@@ -129,6 +129,19 @@
       '. Agar lengkap: export ulang ZMB52 dengan kolom Material dilebarkan (kode 12 karakter) atau upload file padanan terbaru.');
   }
 
+  // KIMAP 10 karakter (huruf + 9 angka) di file baru yang tidak ada di padanan, padahal ada New KIMAP 12 karakter
+  // berawalan sama (di file ini, padanan, atau stok tersimpan) -> hampir pasti terpotong saat export / diolah di Excel
+  function cutCodes(ds, p) {
+    var km = kmapOf(ds), pre = {}, cut = {};
+    function add(c) { if (/^[A-Z]\d{11}$/.test(c)) pre[c.slice(0, 10)] = 1; }
+    p.rows.forEach(function (r) { add(r[1]); });
+    Object.keys(km).forEach(function (o) { add(km[o][0]); });
+    Object.keys(ds.stock.knew || {}).forEach(add);
+    Object.keys(ds.stock.plants).forEach(function (pl) { ds.stock.plants[pl].rows.forEach(function (r) { add(r[1]); }); });
+    p.rows.forEach(function (r) { if (OLD_RE.test(r[1]) && !km[r[1]] && pre[r[1]]) cut[r[1]] = 1; });
+    return Object.keys(cut).sort();
+  }
+
   function ingest(ds, parsed, settings) {
     var notes = [], homePlants = homePlantsOf(settings), activePlants = activePlantsOf(settings);
     parsed.parts.forEach(function (p) {
@@ -148,6 +161,9 @@
       } else if (p.type === 'mb52') {
         ds.stock = ds.stock || { plants: {} };
         if (p.hasOld) { settingsRef = settings; resolveStockCodes(ds, p, notes); }
+        var cut = cutCodes(ds, p);
+        if (cut.length) notes.push('⚠ ' + cut.length + ' KIMAP di file ini hanya 10 karakter padahal ada KIMAP 12 karakter berawalan sama (mis. ' + cut.slice(0, 5).join(', ') +
+          '). Kemungkinan terpotong, sehingga beberapa material bisa tergabung. Export ulang dengan kolom Material dilebarkan.');
         var byPlant = {}, zero = 0, inactive = {};
         p.rows.forEach(function (r) {
           if (!activePlants[r[0]]) { inactive[r[0]] = (inactive[r[0]] || 0) + 1; return; }
