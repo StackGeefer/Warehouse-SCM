@@ -197,6 +197,64 @@
     function isRig(name) { var p = progOf(name); return !!(p && p.units && p.units.length); }
     function defaultProgram() { var ps = programs(); return (ps.filter(function (p) { return !(p.units && p.units.length); })[0] || ps[0]).name; }
 
+    // ================= Copy daftar armada (format sama dengan Kendaraan KRP di web General Service) =================
+    function tomorrow() { var d = new Date(); d.setDate(d.getDate() + 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+    function dmy(s) { return String(s || '').split('-').reverse().join('-'); }
+    function plat(s) { s = String(s || '').trim(); return /^[A-Z]{1,2}\s*\d{1,4}\s*[A-Z]{0,3}$/i.test(s) ? s.replace(/\s+/g, '.') : s; }
+    // reservasi aktif satu tanggal, urut nomor reservasi. pakaiFilter = ikut filter Riwayat Armada (selain status & tanggal)
+    function dayList(date, pakaiFilter) {
+      return (F.months[monthOf(date)] || []).filter(function (r) { return r.date === date && ACTIVE[r.status] && (!pakaiFilter || cocok(r)); })
+        .sort(function (a, b) { return (+String(a.no).split('-').pop() || 0) - (+String(b.no).split('-').pop() || 0); });
+    }
+    function copyBlock(r, i) {
+      var st = ctx.cek().tripStatus(r), prog = r.program && r.program !== defaultProgram() ? r.program : '';
+      return i + '. Melayani ' + (r.user ? r.user + ' (' + r.fungsi + ')' : r.fungsi) + '. ' + [r.lokasi, r.tujuan].filter(Boolean).join(' - ') + '\n\n' +
+        [' Driver - ' + (r.driver || 'belum ditentukan') + ' ' + r.unit, ' ' + [r.jenis, plat(r.nopol)].filter(Boolean).join(' '), r.helper ? ' Helper - ' + r.helper : '',
+          prog ? ' Program - ' + prog : '', r.barang || r.tonase ? ' Barang - ' + [r.barang, r.tonase ? nf(r.tonase) + ' ton' : ''].filter(Boolean).join(', ') : ''].filter(function (x) { return x.trim(); }).join('\n') +
+        (st ? '\n\n JMP : ' + st.jmp.t + '\n Unit Inspection : ' + st.unit.t : '');
+    }
+    function copyBtn(date, label, pakaiFilter) {
+      var n = dayList(date, pakaiFilter).length;
+      return '<button type="button" class="btn success" data-fa="copy-day" data-v="' + esc(date) + '"' + (pakaiFilter ? ' data-f="1"' : '') + (n ? '' : ' disabled') + '>' + esc(label) + ' (' + n + ')</button>';
+    }
+    // Riwayat Armada: tanggal di filter, atau hari ini & besok bila bulan berjalan yang dibuka
+    function histCopy() {
+      if (F.filt.date) return copyBtn(F.filt.date, 'Copy ' + fmtDate(F.filt.date), true);
+      return F.sel === monthOf(today()) ? copyBtn(today(), 'Copy Hari Ini', true) + copyBtn(tomorrow(), 'Copy Besok', true) : '';
+    }
+    // Reservasi & status dibaca ulang saat tombol ditekan, supaya approval yang baru saja masuk ikut tersalin.
+    // Bila status gagal dibaca, tidak ada yang disalin: status lama bisa menyesatkan.
+    async function copyTrips(date, pick, label) {
+      var m = monthOf(date), n = 0;
+      loading('Membaca status JMP & Unit Inspection…');
+      try {
+        var isi = Promise.all([loadMaster(), loadMonth(m, true), ctx.cek().loadMonth(m, true)]).then(function () {
+          var out = pick(); n = out.length;
+          if (!n) throw new Error('reservasi sudah dibatalkan atau dipindah');
+          return 'Tgl ' + dmy(date) + '\n\n' + out.join('\n\n');
+        });
+        isi.catch(function () {}); // kesalahannya ditangani di bawah
+        await salin(isi);
+        toast(label(n));
+      } catch (e) { toast('Belum tersalin: ' + e.message, true); }
+      finally { loading(false); refreshDay(); }
+    }
+    // Safari hanya mengizinkan salin bila clipboard dibuka langsung saat tombol ditekan, jadi isinya menyusul
+    async function salin(isi) {
+      if (root.isSecureContext && navigator.clipboard && navigator.clipboard.write && root.ClipboardItem) {
+        var blob = isi.then(function (t) { return new Blob([t], { type: 'text/plain' }); });
+        blob.catch(function () {});
+        try { await navigator.clipboard.write([new root.ClipboardItem({ 'text/plain': blob })]); return; } catch (e) { /* cara biasa di bawah */ }
+      }
+      await ctx.copy(await isi);
+    }
+    function copyDay(date, pakaiFilter) {
+      return copyTrips(date, function () { return dayList(date, pakaiFilter).map(function (r, i) { return copyBlock(r, i + 1); }); }, function (n) { return 'Daftar ' + fmtDate(date) + ' tersalin (' + n + ' reservasi)'; });
+    }
+    function copyOne(id, date) {
+      return copyTrips(date, function () { var l = dayList(date), i = l.map(function (r) { return r.id; }).indexOf(id); return i < 0 ? [] : [copyBlock(l[i], i + 1)]; }, function () { return 'Reservasi tersalin'; });
+    }
+
     // ================= Section 1: Reservasi Armada =================
     async function renderForm() {
       var v = view();
@@ -237,6 +295,7 @@
         '</form></div>' +
         '<div class="fleet-side">' + dayCard(F.date) + mineCard() + '</div></div>';
       capHint();
+      loadDay();
     }
     // Daftar armada Moving Rig: semua unit terisi otomatis + driver & helper default (bisa diubah / dihapus centangnya)
     function rigTable(prog, d, busy) {
@@ -262,11 +321,28 @@
       (F.months[monthOf(date)] || []).forEach(function (r) { if (r.date === date && ACTIVE[r.status] && r.id !== exceptId) out[r.unit] = r.no; });
       return out;
     }
+    // Setelah form tampil: status JMP & Unit Inspection (dibaca ulang tiap 1 menit) dan reservasi besok menyusul
+    var dayAt = {};
+    async function loadDay() {
+      var date = F.date, m = monthOf(date), basi = Date.now() - (dayAt[m] || 0) > 60000;
+      try {
+        await Promise.all([ctx.cek().loadMonth(m, basi).then(function () { if (basi) dayAt[m] = Date.now(); }), loadMonth(monthOf(today())), loadMonth(monthOf(tomorrow()))]);
+        refreshDay();
+      } catch (e) { /* jadwal tetap tampil tanpa status */ }
+    }
+    function refreshDay() { var el = document.getElementById('fleetDay'); if (el && ctx.route() === 'angber') el.outerHTML = dayCard(F.date); }
+    function statusLine(r) {
+      var st = dayAt[monthOf(r.date)] && ACTIVE[r.status] ? ctx.cek().tripStatus(r) : null;
+      function b(k, x) { return '<span class="badge ' + x.cls + '">' + esc(k + ': ' + x.t) + '</span>'; }
+      return st ? '<div class="fleet-cek">' + b('JMP', st.jmp) + b('Unit Inspection', st.unit) + '</div>' : '';
+    }
     function dayCard(date) {
-      var list = (F.months[monthOf(date)] || []).filter(function (r) { return r.date === date; });
-      return '<div class="card card-pad"><h4 class="section-title">Jadwal armada ' + esc(fmtDate(date)) + '</h4>' +
+      var list = (F.months[monthOf(date)] || []).filter(function (r) { return r.date === date; }), t = today(), b = tomorrow();
+      return '<div class="card card-pad" id="fleetDay"><div class="fleet-copy">' + copyBtn(t, 'Copy Hari Ini') + copyBtn(b, 'Copy Besok') + (date !== t && date !== b ? copyBtn(date, 'Copy ' + fmtDate(date)) : '') + '</div>' +
+        '<h4 class="section-title">Jadwal armada ' + esc(fmtDate(date)) + '</h4>' +
         (list.length ? '<div class="fleet-day">' + list.map(function (r) {
-          return '<div class="fleet-day-row"><div><b>' + esc(r.unit) + '</b> <span class="small muted">' + esc(r.jenis) + '</span><div class="small">' + esc(r.lokasi) + ' → ' + esc(r.tujuan) + ' · ' + esc(r.fungsi) + '</div></div>' + badge(r.status) + '</div>';
+          return '<div class="fleet-day-row"><div><b>' + esc(r.unit) + '</b> <span class="small muted">' + esc(r.jenis) + '</span><div class="small">' + esc(r.lokasi) + ' → ' + esc(r.tujuan) + ' · ' + esc(r.fungsi) + '</div>' + statusLine(r) + '</div>' +
+            '<div class="fleet-day-act">' + badge(r.status) + (ACTIVE[r.status] ? '<button type="button" class="btn sm" data-fa="copy" data-id="' + esc(r.id) + '" data-v="' + esc(r.date) + '">Copy</button>' : '') + '</div></div>';
         }).join('') + '</div>' : '<div class="small muted">Belum ada reservasi di tanggal ini.</div>') + '</div>';
     }
     function mineCard() {
@@ -400,7 +476,7 @@
         if (ms.indexOf(cur) < 0) ms.push(cur);
         ms.sort();
         if (!F.sel || ms.indexOf(F.sel) < 0) F.sel = ms.indexOf(cur) >= 0 ? cur : ms[ms.length - 1];
-        await loadMonth(F.sel, force);
+        await Promise.all([loadMonth(F.sel, force)].concat(F.sel === cur && monthOf(tomorrow()) !== cur ? [loadMonth(monthOf(tomorrow()), force)] : []));
       } catch (e) { v.innerHTML = errCard(e); return; }
       if (ctx.route() !== 'angber-riwayat') return;
       var months = F.index.months.slice(), curM = monthOf(today());
@@ -421,7 +497,7 @@
         optSel('fDriver', 'Semua driver', uniq(all.map(function (r) { return r.driver; })).sort(), F.filt.driver) +
         optSel('fDate', 'Semua tanggal', uniq(all.map(function (r) { return r.date; })).sort().map(function (d) { return [d, fmtDate(d)]; }), F.filt.date) +
         '<input class="input" id="fQ" style="flex:1;min-width:180px" placeholder="Cari unit, driver, user, barang, tujuan…" value="' + esc(F.filt.q) + '">' +
-        '<button class="btn" data-fa="refresh">Muat ulang</button>' +
+        '<button class="btn" data-fa="refresh">Muat ulang</button><span class="fleet-copy" id="fCopy">' + histCopy() + '</span>' +
         '<button class="btn primary" data-fa="export">Export Excel ' + esc(monthName(F.sel)) + '</button>' +
         '<button class="btn" data-fa="export-year" data-y="' + F.sel.slice(0, 4) + '" title="Semua bulan tahun ' + F.sel.slice(0, 4) + ' dalam satu file Excel — untuk arsip">Download Excel 1 tahun (' + F.sel.slice(0, 4) + ')</button></div>' +
         '<div class="kpis" style="margin-bottom:14px">' +
@@ -474,22 +550,25 @@
       ms[F.sel] = function (list) { return list.map(function (x) { return set[x.id] && x.status === 'Terjadwal' ? Object.assign({}, x, { status: 'Selesai', updatedBy: me(), updatedAt: at }) : x; }); };
       await doCommit({ months: ms }, 'Angkutan berat: ' + ids.length + ' reservasi Selesai (' + me() + ')', ids.length + ' reservasi ditandai Selesai', function () { F.pick = {}; });
     }
-    function filtered(ignoreStatus) {
+    // filter Riwayat Armada selain status & tanggal
+    function cocok(r) {
       var q = F.filt.q.trim().toLowerCase(), fl = F.filt;
+      if (fl.jenis && r.jenis !== fl.jenis) return false;
+      if (fl.program && (r.program || '') !== fl.program) return false;
+      if (fl.unit && r.unit !== fl.unit) return false;
+      if (fl.fungsi && r.fungsi !== fl.fungsi) return false;
+      if (fl.driver && r.driver !== fl.driver) return false;
+      return !q || [r.no, r.program, r.unit, r.nopol, r.driver, r.helper, r.user, r.fungsi, r.barang, r.lokasi, r.tujuan, r.note, r.createdBy].join(' ').toLowerCase().indexOf(q) >= 0;
+    }
+    function filtered(ignoreStatus) {
+      var fl = F.filt;
       return (F.months[F.sel] || []).filter(function (r) {
-        if (fl.jenis && r.jenis !== fl.jenis) return false;
-        if (fl.program && (r.program || '') !== fl.program) return false;
-        if (!ignoreStatus && fl.status && r.status !== fl.status) return false;
-        if (fl.unit && r.unit !== fl.unit) return false;
-        if (fl.fungsi && r.fungsi !== fl.fungsi) return false;
-        if (fl.driver && r.driver !== fl.driver) return false;
-        if (fl.date && r.date !== fl.date) return false;
-        if (q && [r.no, r.program, r.unit, r.nopol, r.driver, r.helper, r.user, r.fungsi, r.barang, r.lokasi, r.tujuan, r.note, r.createdBy].join(' ').toLowerCase().indexOf(q) < 0) return false;
-        return true;
+        return cocok(r) && (ignoreStatus || !fl.status || r.status === fl.status) && (!fl.date || r.date === fl.date);
       }).sort(function (a, b) { return (b.date + b.createdAt).localeCompare(a.date + a.createdAt); });
     }
     function rowHtml(r) {
       var adm = isAdmin(), acts = [];
+      if (ACTIVE[r.status]) acts.push('<button class="btn sm" data-fa="copy" data-id="' + esc(r.id) + '" data-v="' + esc(r.date) + '" title="Salin reservasi ini beserta status JMP &amp; Unit Inspection">Copy</button>');
       if (adm && r.status === 'Terjadwal') acts.push('<button class="btn sm" data-fa="status" data-v="Selesai" data-id="' + esc(r.id) + '">Selesai</button>');
       if (adm) acts.push('<button class="btn sm" data-fa="edit" data-id="' + esc(r.id) + '">Edit</button>');
       var pickTd = adm ? '<td class="fpick">' + (r.status === 'Terjadwal' ? '<input type="checkbox" data-fpick="' + esc(r.id) + '"' + (F.pick[r.id] ? ' checked' : '') + '>' : '') + '</td>' : '';
@@ -851,6 +930,7 @@
           var list = filtered();
           tb.innerHTML = list.length ? list.map(rowHtml).join('') : '<tr><td colspan="9" class="muted" style="text-align:center;padding:24px">Tidak ada data</td></tr>';
           var sb = document.getElementById('fStatBar'); if (sb) sb.innerHTML = statBar();
+          var cp = document.getElementById('fCopy'); if (cp) cp.innerHTML = histCopy();
         }, 150);
       } else if (t.form && t.form.id === 'fleetForm' && t.name === 'tonase') capHint();
     });
@@ -860,6 +940,8 @@
       e.preventDefault();
       var act = a.getAttribute('data-fa'), id = a.getAttribute('data-id');
       if (act === 'reload') rerender();
+      else if (act === 'copy') copyOne(id, a.getAttribute('data-v'));
+      else if (act === 'copy-day') copyDay(a.getAttribute('data-v'), a.hasAttribute('data-f'));
       else if (act === 'refresh') { F.months = {}; renderHistory(true); }
       else if (act === 'export') exportMonth();
       else if (act === 'export-year') exportYear(a.getAttribute('data-y'));
@@ -876,7 +958,7 @@
       else if (act === 'master-save') saveMaster();
     });
 
-    function reset() { F.master = null; F.index = null; F.months = {}; F.draft = null; F.sel = null; F.date = today(); F.pick = {}; }
+    function reset() { F.master = null; F.index = null; F.months = {}; F.draft = null; F.sel = null; F.date = today(); F.pick = {}; dayAt = {}; }
     return { reset: reset, renderForm: renderForm, renderHistory: renderHistory, masterCard: masterCard, stats: stats, loadMonth: loadMonth, loadMaster: loadMaster, preload: function () { return loadMonth(monthOf(today())).catch(function () {}); } };
   };
 })(this);

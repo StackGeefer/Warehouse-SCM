@@ -1614,11 +1614,31 @@
       }
     });
 
+    // Status untuk teks Copy di Reservasi & Riwayat Armada. t = reservasi. null = forklift (tidak ikut Checklist Inspection).
+    // JMP disetujui bersama checklist perjalanannya; Unit Inspection tidak punya tahap approval, jadi hanya sudah / belum diisi.
+    function tripStatus(t) {
+      if (isFork(t.unit, t.jenis)) return null;
+      var c = null;
+      (C.months[monthOf(t.date)] || []).forEach(function (r) {
+        if (isUnit(r) || !r.tripId || r.tripId !== t.id) return;
+        var a = r.status !== ST.no, b = c && c.status !== ST.no; // yang ditolak hanya dipakai bila tidak ada yang lain
+        if (!c || (a && !b) || (a === !!b && (r.createdAt || '') > (c.createdAt || ''))) c = r;
+      });
+      var j, ok = c && c.status === ST.ok;
+      if (!c) j = ['Belum dibuat', 'warn'];
+      else if (c.h.unit !== t.unit || c.date !== t.date) j = ['Perlu dicek, ' + c.no + ' dibuat untuk ' + c.h.unit + ' tanggal ' + dmyS(c.date), 'bad']; // reservasi diubah setelah checklist dibuat
+      else if (c.status === ST.no) j = ['Ditolak', 'bad'];
+      else if (c.jmpNeed) j = ok && c.jmpStatus === ST.ok ? ['Sudah Approve', 'ok'] : ['Belum Approve', 'warn'];
+      else j = ['Tidak wajib, checklist ' + (ok ? 'Sudah' : 'Belum') + ' Approve', ok ? 'ok' : 'warn'];
+      var u = unitInsp(t.unit, t.date) || (c && c.pji && c.h.unit === t.unit && c.date === t.date && c.status !== ST.no);
+      return { jmp: { t: j[0], cls: j[1] }, unit: u ? { t: 'Sudah diisi', cls: 'ok' } : { t: 'Belum diisi', cls: 'warn' } };
+    }
+
     function pendingCount() {
       var n = 0;
       Object.keys(C.months).forEach(function (m) { (C.months[m] || []).forEach(function (r) { if ((r.status === ST.review && canReview()) || (r.status === ST.pending && canApprove()) || (r.jmpNeed && r.jmpStatus === ST.pending && r.status === ST.ok && canJmp())) n++; }); });
       return n;
     }
-    return { render: render, pendingCount: pendingCount, reset: function () { C.months = {}; C.ttd = {}; C.sg = {}; C.idx = null; C.form = null; C.filt = null; C.kind = ''; C.month = null; } };
+    return { render: render, pendingCount: pendingCount, loadMonth: loadMonth, tripStatus: tripStatus, reset: function () { C.months = {}; C.ttd = {}; C.sg = {}; C.idx = null; C.form = null; C.filt = null; C.kind = ''; C.month = null; } };
   };
 })(typeof window !== 'undefined' ? window : this);
