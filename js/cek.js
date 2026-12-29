@@ -1616,7 +1616,8 @@
 
     // Status untuk teks Copy di Reservasi & Riwayat Armada. t = reservasi. null = forklift (tidak ikut Checklist Inspection).
     // JMP disetujui bersama checklist perjalanannya; Unit Inspection tidak punya tahap approval, jadi hanya sudah / belum diisi.
-    function tripStatus(t) {
+    // rutin = program rutin: tidak perlu JMP, jadi jmp null selama tidak ada checklist perjalanannya.
+    function tripStatus(t, rutin) {
       if (isFork(t.unit, t.jenis)) return null;
       var c = null;
       (C.months[monthOf(t.date)] || []).forEach(function (r) {
@@ -1625,13 +1626,13 @@
         if (!c || (a && !b) || (a === !!b && (r.createdAt || '') > (c.createdAt || ''))) c = r;
       });
       var j, ok = c && c.status === ST.ok;
-      if (!c) j = ['Belum dibuat', 'warn'];
+      if (!c) j = rutin ? null : ['Belum dibuat', 'warn'];
       else if (c.h.unit !== t.unit || c.date !== t.date) j = ['Perlu dicek, ' + c.no + ' dibuat untuk ' + c.h.unit + ' tanggal ' + dmyS(c.date), 'bad']; // reservasi diubah setelah checklist dibuat
       else if (c.status === ST.no) j = ['Ditolak', 'bad'];
       else if (c.jmpNeed) j = ok && c.jmpStatus === ST.ok ? ['Sudah Approve', 'ok'] : ['Belum Approve', 'warn'];
       else j = ['Tidak wajib, checklist ' + (ok ? 'Sudah' : 'Belum') + ' Approve', ok ? 'ok' : 'warn'];
       var u = unitInsp(t.unit, t.date) || (c && c.pji && c.h.unit === t.unit && c.date === t.date && c.status !== ST.no);
-      return { jmp: { t: j[0], cls: j[1] }, unit: u ? { t: 'Sudah diisi', cls: 'ok' } : { t: 'Belum diisi', cls: 'warn' } };
+      return { jmp: j && { t: j[0], cls: j[1] }, unit: u ? { t: 'Sudah diisi', cls: 'ok' } : { t: 'Belum diisi', cls: 'warn' } };
     }
 
     function pendingCount() {

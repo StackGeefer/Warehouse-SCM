@@ -206,12 +206,14 @@
       return (F.months[monthOf(date)] || []).filter(function (r) { return r.date === date && ACTIVE[r.status] && (!pakaiFilter || cocok(r)); })
         .sort(function (a, b) { return (+String(a.no).split('-').pop() || 0) - (+String(b.no).split('-').pop() || 0); });
     }
+    // program rutin (punya baris tujuan & user per unit, mis. VT Rutin) tidak perlu JMP
+    function cekStatus(r) { return ctx.cek().tripStatus(r, !!(progOf(r.program) || {}).perUnit || /\brutin\b/i.test(r.program || '')); }
     function copyBlock(r, i) {
-      var st = ctx.cek().tripStatus(r), prog = r.program && r.program !== defaultProgram() ? r.program : '';
+      var st = cekStatus(r), prog = r.program && r.program !== defaultProgram() ? r.program : '';
       return i + '. Melayani ' + (r.user ? r.user + ' (' + r.fungsi + ')' : r.fungsi) + '. ' + [r.lokasi, r.tujuan].filter(Boolean).join(' - ') + '\n\n' +
         [' Driver - ' + (r.driver || 'belum ditentukan') + ' ' + r.unit, ' ' + [r.jenis, plat(r.nopol)].filter(Boolean).join(' '), r.helper ? ' Helper - ' + r.helper : '',
           prog ? ' Program - ' + prog : '', r.barang || r.tonase ? ' Barang - ' + [r.barang, r.tonase ? nf(r.tonase) + ' ton' : ''].filter(Boolean).join(', ') : ''].filter(function (x) { return x.trim(); }).join('\n') +
-        (st ? '\n\n JMP : ' + st.jmp.t + '\n Unit Inspection : ' + st.unit.t : '');
+        (st ? '\n\n' + (st.jmp ? ' JMP : ' + st.jmp.t + '\n' : '') + ' Unit Inspection : ' + st.unit.t : '');
     }
     function copyBtn(date, label, pakaiFilter) {
       var n = dayList(date, pakaiFilter).length;
@@ -332,9 +334,9 @@
     }
     function refreshDay() { var el = document.getElementById('fleetDay'); if (el && ctx.route() === 'angber') el.outerHTML = dayCard(F.date); }
     function statusLine(r) {
-      var st = dayAt[monthOf(r.date)] && ACTIVE[r.status] ? ctx.cek().tripStatus(r) : null;
+      var st = dayAt[monthOf(r.date)] && ACTIVE[r.status] ? cekStatus(r) : null;
       function b(k, x) { return '<span class="badge ' + x.cls + '">' + esc(k + ': ' + x.t) + '</span>'; }
-      return st ? '<div class="fleet-cek">' + b('JMP', st.jmp) + b('Unit Inspection', st.unit) + '</div>' : '';
+      return st ? '<div class="fleet-cek">' + (st.jmp ? b('JMP', st.jmp) : '') + b('Unit Inspection', st.unit) + '</div>' : '';
     }
     function dayCard(date) {
       var list = (F.months[monthOf(date)] || []).filter(function (r) { return r.date === date; }), t = today(), b = tomorrow();
