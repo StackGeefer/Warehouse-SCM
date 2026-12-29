@@ -203,9 +203,9 @@
     function plat(s) { s = String(s || '').trim(); return /^[A-Z]{1,2}\s*\d{1,4}\s*[A-Z]{0,3}$/i.test(s) ? s.replace(/\s+/g, '.') : s; }
     // reservasi aktif satu tanggal, urut nomor reservasi. pakaiFilter = ikut filter Riwayat Armada (selain status & tanggal)
     function dayList(date, pakaiFilter) {
-      return (F.months[monthOf(date)] || []).filter(function (r) { return r.date === date && ACTIVE[r.status] && (!pakaiFilter || cocok(r)); })
-        .sort(function (a, b) { return (+String(a.no).split('-').pop() || 0) - (+String(b.no).split('-').pop() || 0); });
+      return (F.months[monthOf(date)] || []).filter(function (r) { return r.date === date && ACTIVE[r.status] && (!pakaiFilter || cocok(r)); }).sort(urutNo);
     }
+    function urutNo(a, b) { return (+String(a.no).split('-').pop() || 0) - (+String(b.no).split('-').pop() || 0); }
     // program rutin (punya baris tujuan & user per unit, mis. VT Rutin) tidak perlu JMP
     function cekStatus(r) { return ctx.cek().tripStatus(r, !!(progOf(r.program) || {}).perUnit || /\brutin\b/i.test(r.program || '')); }
     function copyBlock(r, i) {
@@ -221,25 +221,28 @@
     }
     // Riwayat Armada: tanggal di filter, atau hari ini & besok bila bulan berjalan yang dibuka
     function histCopy() {
-      if (F.filt.date) return copyBtn(F.filt.date, 'Copy ' + fmtDate(F.filt.date), true);
-      return F.sel === monthOf(today()) ? copyBtn(today(), 'Copy Hari Ini', true) + copyBtn(tomorrow(), 'Copy Besok', true) : '';
+      var hari = F.filt.date ? copyBtn(F.filt.date, 'Copy ' + fmtDate(F.filt.date), true)
+        : F.sel === monthOf(today()) ? copyBtn(today(), 'Copy Hari Ini', true) + copyBtn(tomorrow(), 'Copy Besok', true) : '';
+      var n = isAdmin() ? pickedIds().length : 0; // kotak centang hanya ada untuk pengelola armada
+      return hari + (isAdmin() ? '<button type="button" class="btn success" data-fa="copy-pick" title="Salin hanya reservasi yang dicentang"' + (n ? '' : ' disabled') + '>Copy Terpilih (' + n + ')</button>' : '');
     }
     // Reservasi & status dibaca ulang saat tombol ditekan, supaya approval yang baru saja masuk ikut tersalin.
     // Bila status gagal dibaca, tidak ada yang disalin: status lama bisa menyesatkan.
-    async function copyTrips(date, pick, label) {
-      var m = monthOf(date), n = 0;
+    // pick() mengembalikan [{ d: tanggal, t: teks }]; "Tgl ..." ditulis sekali per tanggal
+    async function copyTrips(m, pick, label) {
+      var n = 0;
       loading('Membaca status JMP & Unit Inspection…');
       try {
         var isi = Promise.all([loadMaster(), loadMonth(m, true), ctx.cek().loadMonth(m, true)]).then(function () {
           var out = pick(); n = out.length;
           if (!n) throw new Error('reservasi sudah dibatalkan atau dipindah');
-          return 'Tgl ' + dmy(date) + '\n\n' + out.join('\n\n');
+          return out.map(function (x, i) { return (i && out[i - 1].d === x.d ? '' : 'Tgl ' + dmy(x.d) + '\n\n') + x.t; }).join('\n\n');
         });
         isi.catch(function () {}); // kesalahannya ditangani di bawah
         await salin(isi);
         toast(label(n));
       } catch (e) { toast('Belum tersalin: ' + e.message, true); }
-      finally { loading(false); refreshDay(); }
+      finally { loading(false); refreshDay(); refreshPick(); }
     }
     // Safari hanya mengizinkan salin bila clipboard dibuka langsung saat tombol ditekan, jadi isinya menyusul
     async function salin(isi) {
@@ -251,10 +254,21 @@
       await ctx.copy(await isi);
     }
     function copyDay(date, pakaiFilter) {
-      return copyTrips(date, function () { return dayList(date, pakaiFilter).map(function (r, i) { return copyBlock(r, i + 1); }); }, function (n) { return 'Daftar ' + fmtDate(date) + ' tersalin (' + n + ' reservasi)'; });
+      return copyTrips(monthOf(date), function () { return dayList(date, pakaiFilter).map(function (r, i) { return { d: date, t: copyBlock(r, i + 1) }; }); }, function (n) { return 'Daftar ' + fmtDate(date) + ' tersalin (' + n + ' reservasi)'; });
     }
     function copyOne(id, date) {
-      return copyTrips(date, function () { var l = dayList(date), i = l.map(function (r) { return r.id; }).indexOf(id); return i < 0 ? [] : [copyBlock(l[i], i + 1)]; }, function () { return 'Reservasi tersalin'; });
+      return copyTrips(monthOf(date), function () { var l = dayList(date), i = l.map(function (r) { return r.id; }).indexOf(id); return i < 0 ? [] : [{ d: date, t: copyBlock(l[i], i + 1) }]; }, function () { return 'Reservasi tersalin'; });
+    }
+    // Hanya yang dicentang di Riwayat Armada, urut tanggal lalu nomor reservasi; nomor urut mulai 1 di tiap tanggal
+    function copyPicked() {
+      var ids = pickedIds(), m = F.sel;
+      if (!ids.length) return;
+      return copyTrips(m, function () {
+        var no = 0, tgl = '';
+        return (F.months[m] || []).filter(function (r) { return ids.indexOf(r.id) >= 0 && ACTIVE[r.status]; })
+          .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : urutNo(a, b); })
+          .map(function (r) { no = r.date === tgl ? no + 1 : 1; tgl = r.date; return { d: r.date, t: copyBlock(r, no) }; });
+      }, function (n) { return n + ' reservasi terpilih tersalin' + (n < ids.length ? ', ' + (ids.length - n) + ' dilewati karena sudah dibatalkan atau dipindah' : ''); });
     }
 
     // ================= Section 1: Reservasi Armada =================
@@ -538,6 +552,7 @@
     // reservasi Terjadwal yang dicentang (hanya yang tampil di bulan ini)
     function pickedIds() { return (F.months[F.sel] || []).filter(function (r) { return F.pick[r.id] && r.status === 'Terjadwal'; }).map(function (r) { return r.id; }); }
     function refreshPick() {
+      var cp = document.getElementById('fCopy'); if (cp) cp.innerHTML = histCopy();
       var bar = document.getElementById('fStatBar'); if (bar) bar.innerHTML = statBar();
       var vis = filtered().filter(function (r) { return r.status === 'Terjadwal'; }), all = document.getElementById('fPickAll');
       if (all) { var n = vis.filter(function (r) { return F.pick[r.id]; }).length; all.checked = !!vis.length && n === vis.length; all.indeterminate = n > 0 && n < vis.length; }
@@ -943,6 +958,7 @@
       var act = a.getAttribute('data-fa'), id = a.getAttribute('data-id');
       if (act === 'reload') rerender();
       else if (act === 'copy') copyOne(id, a.getAttribute('data-v'));
+      else if (act === 'copy-pick') copyPicked();
       else if (act === 'copy-day') copyDay(a.getAttribute('data-v'), a.hasAttribute('data-f'));
       else if (act === 'refresh') { F.months = {}; renderHistory(true); }
       else if (act === 'export') exportMonth();
