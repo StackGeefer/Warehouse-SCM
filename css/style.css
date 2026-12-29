@@ -568,6 +568,15 @@ tr.oa-other td{opacity:.72}
 .fleet-day { display: flex; flex-direction: column; }
 .fleet-day-row { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line, #e3e8ef); }
 .fleet-day-row:last-child { border-bottom: 0; }
+.fleet-day-act { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.fleet-cek { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.fleet-cek .badge { font-size: 10.5px; padding: 1px 7px; white-space: normal; }
+.fleet-day-row > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.fleet-copy { display: inline-flex; flex-wrap: wrap; gap: 10px; }
+#fleetDay .fleet-copy { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 16px; }
+#fleetDay .fleet-copy .btn { height: 46px; padding: 0 8px; justify-content: center; }
+#fleetDay .fleet-copy .btn:nth-child(3) { grid-column: 1 / -1; }
+.fleet-copy .btn:disabled { opacity: .5; cursor: default; }
 .fleet-table td { vertical-align: top; }
 .fleet-acts { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
 .fleet-util summary { cursor: pointer; }
