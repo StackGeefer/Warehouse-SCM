@@ -1029,8 +1029,9 @@
       if (x.u) chips.push('UoM <b>' + esc(x.u) + '</b>');
       if (x.bin || x.sloc) chips.push('Bin <b>' + esc(val(x, 'nb') || x.bin || x.sloc) + '</b>');
       if (x.add) chips.push('<span style="color:var(--warn)">Tambahan' + (P.cur.qdoc ? ' · tidak ada di Doc' : '') + '</span>');
-      if (sap && P.cur.qdoc) chips.push('Qty Doc <b>' + nf(sapOf(x)) + '</b>' + (x.parts ? ' <small>(' + esc(partsText(x)) + ')</small>' : ''));
-      if (sap && refOf(x) != null) chips.push(sLbl() + ' <b>' + nf(refOf(x)) + '</b>');
+      // Qty SAP & Qty Doc tampil besar supaya terbaca di HP
+      var kotak = !sap ? '' : (refOf(x) != null ? '<div><span>' + sLbl() + '</span><b>' + nf(refOf(x)) + '</b></div>' : '') +
+        (P.cur.qdoc ? '<div><span>Qty Doc</span><b>' + nf(sapOf(x)) + '</b>' + (x.parts ? '<small>' + esc(partsText(x)) + '</small>' : '') + '</div>' : '');
       var ov = document.createElement('div');
       ov.className = 'pw-modal pc-entry';
       ov.innerHTML = '<div class="card card-pad" role="dialog" aria-label="Isi hasil hitung">' +
@@ -1045,6 +1046,7 @@
           }).join('') + '</div>';
         })() +
         (chips.length ? '<div class="pc-info">' + chips.map(function (c) { return '<span>' + c + '</span>'; }).join('') + '</div>' : '') +
+        (kotak ? '<div class="pc-e-qty">' + kotak + '</div>' : '') +
         (q0 != null ? '<div class="pc-e-was">Sudah dihitung: <b>' + nf(q0) + '</b>' + (k0 ? ' · kondisi ' + esc(k0) : '') + (x.by ? ' · ' + esc(x.by) + ' ' + fmtTime(x.at) : '') + ' — simpan untuk memperbarui.</div>' : '') +
         '<label class="pc-e-l" for="pcEq">' + qLbl() + ' *</label>' +
         '<input class="input pc-e-q" id="pcEq" type="number" inputmode="decimal" step="any" min="0" placeholder="0" value="' + (q0 == null ? '' : esc(q0)) + '">' +
