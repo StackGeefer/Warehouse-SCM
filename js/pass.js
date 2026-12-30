@@ -270,7 +270,7 @@
     }
 
     // ---------- Material manual (Non Stock): KIMAP & deskripsi diketik sendiri → masuk Call Order ----------
-    var UOMS = ['PCS', 'EA', 'SET', 'UNIT', 'KG', 'L', 'M', 'M2', 'M3', 'ROLL', 'BOX', 'PAA', 'JT', 'LOT', 'TIN', 'DRUM', 'BTL', 'LBR', 'BAG', 'CYL'];
+    var UOMS = ['PCS', 'EA', 'ASY', 'SET', 'UNIT', 'KG', 'L', 'M', 'M2', 'M3', 'ROLL', 'BOX', 'PAA', 'JT', 'LOT', 'TIN', 'DRUM', 'BTL', 'LBR', 'BAG', 'CYL'];
     function manualCard() {
       var n = ctx.manualCount();
       return '<div class="card card-pad" id="manualOut" style="margin-bottom:14px"><h4 class="section-title">Tambah material manual (Non Stock)</h4>' +
