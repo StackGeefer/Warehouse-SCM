@@ -571,7 +571,7 @@
       if (P.det === null) ensureDet().then(function () { if (P.cur && P.cur.id === id) refreshOut(); });
     }
     // jenis hasil: 'match' (PC = Doc/SAP), 'sapok' (beda dengan Qty Doc tapi sama dengan Qty SAP website -> bukan selisih), 'sel' (selisih)
-    var SAMA = 'Selisih Doc, sama SAP';
+    var SAMA = 'Selisih Doc, sama SAP', TOT = 'Total Selisih', KUR = 'Selisih Kurang', LEB = 'Selisih Lebih';
     function kindOf(x, q) {
       if (q === undefined) q = val(x, 'q');
       if (q == null || sapOf(x) == null) return null;
@@ -580,9 +580,28 @@
       return 'sel';
     }
     function counts() {
-      var n = P.cur.items.length, done = 0, sel = 0, sok = 0;
-      P.cur.items.forEach(function (x) { var q = val(x, 'q'); if (q != null) { done++; var k = kindOf(x, q); if (k === 'sel') sel++; else if (k === 'sapok') sok++; } });
-      return { n: n, done: done, sel: sel, sok: sok };
+      var r = { n: P.cur.items.length, done: 0, sel: 0, sok: 0, kur: 0, leb: 0, nKur: 0, nLeb: 0 };
+      P.cur.items.forEach(function (x) {
+        var q = val(x, 'q'); if (q == null) return;
+        r.done++;
+        var k = kindOf(x, q), d = q - sapOf(x);
+        if (k === 'sapok') r.sok++;
+        if (k !== 'sel') return;
+        r.sel++;
+        if (d < 0) { r.kur++; r.nKur += d * (x.price || 0); } else { r.leb++; r.nLeb += d * (x.price || 0); }
+      });
+      return r;
+    }
+    // pilihan tampilan: [nilai, jumlah baris]
+    function filts(k) {
+      return [['Semua'], ['Belum dihitung'], ['Sudah dihitung']].concat(seesSap() ? [[TOT, k.sel], [KUR, k.kur], [LEB, k.leb]] : [], seesSap() && P.cur.qdoc ? [[SAMA, k.sok]] : []);
+    }
+    function filtTxt(t) { return t[0] + (t[1] == null ? '' : ' (' + nf(t[1]) + ')'); }
+    // nilai selisih, tampil saat salah satu pilihan selisih dipakai
+    function nilaiTxt(k) {
+      var kr = 'kurang ' + nf(k.kur) + ' baris (' + money(k.nKur) + ')', lb = 'lebih ' + nf(k.leb) + ' baris (' + money(k.nLeb) + ')';
+      return P.filt === TOT ? '<b>Total Selisih: ' + nf(k.sel) + ' baris, ' + money(k.nKur + k.nLeb) + '</b> · ' + kr + ' · ' + lb
+        : P.filt === KUR ? '<b>Selisih ' + kr + '</b>' : P.filt === LEB ? '<b>Selisih ' + lb + '</b>' : '';
     }
     // ---------- KIMAP lama / baru, deskripsi, mata uang, label qty ----------
     function dmode() { var v = null; try { v = localStorage.getItem('mw-pc-desc-' + P.cur.id); } catch (e) {} return v === 'lama' || v === 'baru' ? v : (P.cur.desc || 'baru'); }
@@ -616,7 +635,6 @@
     function drawCheck() {
       var c = P.cur, meta = c.meta, open = isOpen(meta), mg = canManage(), ed = editable(), sap = seesSap(), k = counts();
       var pct = k.n ? Math.round(k.done / k.n * 100) : 0, cut = mg && c.qdoc ? c.items.filter(terpotong).length : 0;
-      var tabs = ['Semua', 'Belum dihitung', 'Sudah dihitung'].concat(sap ? ['Selisih'] : [], sap && c.qdoc ? [SAMA] : []);
       view().innerHTML =
         '<div class="card card-pad pc-head"><div class="toolbar"><a class="btn sm" href="#/pc">← Daftar</a><div style="min-width:0;flex:1"><h3 style="margin:0">' + esc(meta.title) + '</h3>' +
         '<div class="small muted">' + fmtDate(meta.date) + ' · dibuat ' + esc(meta.by || '') + (c.baseName ? ' · data ' + esc(c.baseName) + (c.loc ? ' (' + esc(c.loc) + ')' : '') : (sapTgl() ? ' · data SAP ' + fmtDate(sapTgl()) : '')) + (c.cur === 'USD' ? ' · harga US$' : '') + '</div></div>' +
@@ -624,7 +642,7 @@
         '<div class="pc-prog"><div><b id="pcDone">' + k.done + '</b> / ' + k.n + ' dihitung' + (function () { var ad = c.items.filter(function (x) { return x.add; }).length; return c.qdoc && ad ? ' <span class="muted">(' + (k.n - ad) + ' KIMAP Doc + ' + ad + ' tambahan)</span>' : ''; })() + (sap ? ' · <span id="pcSel">' + k.sel + '</span> selisih' + (c.qdoc ? ' · <span id="pcSok">' + k.sok + '</span> sama SAP (beda Doc)' : '') : '') + '</div><div class="progress"><i id="pcBar" style="width:' + pct + '%"></i></div></div>' +
         '<div class="toolbar" style="margin-top:10px"><div class="pc-find"><input class="input" id="pcQ" placeholder="Cari KIMAP / deskripsi / bin…" value="' + esc(P.q) + '">' +
         '<button class="btn primary pc-scan-btn" data-pc="scan" title="Scan QR label KIMAP dengan kamera">' + QR_ICO + ' Scan QR</button>' +
-        '<select class="select pc-filt" id="pcFilt" aria-label="Tampilkan">' + tabs.map(function (t) { return '<option' + (P.filt === t ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select>' +
+        '<select class="select pc-filt" id="pcFilt" aria-label="Tampilkan">' + filts(k).map(function (t) { return '<option value="' + t[0] + '"' + (P.filt === t[0] ? ' selected' : '') + '>' + filtTxt(t) + '</option>'; }).join('') + '</select>' +
         '<select class="select pc-filt" id="pcDsel" aria-label="Deskripsi"><option value="lama"' + (dmode() === 'lama' ? ' selected' : '') + '>Desc lama</option><option value="baru"' + (dmode() === 'baru' ? ' selected' : '') + '>Desc baru</option></select></div>' +
         (sap ? '<button class="btn sm" data-pc="excel">Download Excel</button>' : '') +
         (ed && !mg ? '<button class="btn sm" data-pc="add">+ Tambah KIMAP</button>' : '') +
@@ -632,7 +650,7 @@
           '<button class="btn sm danger" data-pc="delete">Hapus</button>' : '') + '</div>' +
         (cut ? '<div class="pc-warn">⚠ <b>' + cut + ' KIMAP di daftar ini terpotong 10 karakter</b>, sehingga Qty SAP-nya tidak terbaca dan material yang berbeda bisa tergabung. <label class="btn sm">Perbaiki dari Excel<input type="file" id="pcFix" accept=".xlsx,.xls,.xlsm" hidden></label></div>' : '') +
         '<div class="pc-save" id="pcSave">' + saveText() + '</div>' +
-        (sap ? '<div class="small muted pc-sapinfo" id="pcSap">' + sapInfo() + '</div>' : '') +
+        (sap ? '<div class="small muted pc-sapinfo" id="pcSap">' + sapInfo() + '</div><div class="small pc-sapinfo" id="pcNilai">' + nilaiTxt(k) + '</div>' : '') +
         (ed ? '<div class="pc-legend small muted">Kondisi: ' + Object.keys(KOND).map(function (l) { return '<b>' + l + '</b> ' + KOND[l]; }).join(' · ') + '</div>' : '') +
         '</div>' +
         '<div class="card pc-card" style="margin-top:14px"><div class="table-wrap tall pc-wrap"><table class="grid pc-table' + (ed ? ' pc-ed' : '') + (sap ? ' pc-sapv' : '') + '"><thead><tr><th class="c">No</th><th>Material</th>' +
@@ -646,7 +664,9 @@
         var x = o.x, qv = val(x, 'q'), filled = qv != null;
         if (P.filt === 'Belum dihitung' && filled) return false;
         if (P.filt === 'Sudah dihitung' && !filled) return false;
-        if (P.filt === 'Selisih' && kindOf(x, qv) !== 'sel') return false;
+        if ((P.filt === TOT || P.filt === KUR || P.filt === LEB) && kindOf(x, qv) !== 'sel') return false;
+        if (P.filt === KUR && qv > sapOf(x)) return false;
+        if (P.filt === LEB && qv < sapOf(x)) return false;
         if (P.filt === SAMA && kindOf(x, qv) !== 'sapok') return false;
         var k = kiOf(x);
         return !q || [x.m, x.c, x.cls, partsText(x), x.d, k.mo, k.mn, k.dO, k.dN, x.bin, x.sloc, val(x, 'nb'), val(x, 'ket')].join(' ').toUpperCase().indexOf(q) >= 0;
@@ -1134,6 +1154,8 @@
       var k = counts(), d = document.getElementById('pcDone'), b = document.getElementById('pcBar'), s = document.getElementById('pcSel');
       if (d) d.textContent = k.done;
       if (s) s.textContent = k.sel;
+      var fo = document.getElementById('pcFilt'); if (fo) filts(k).forEach(function (t, i) { if (fo.options[i]) fo.options[i].textContent = filtTxt(t); });
+      var ni = document.getElementById('pcNilai'); if (ni) ni.innerHTML = nilaiTxt(k);
       var so = document.getElementById('pcSok'); if (so) so.textContent = k.sok;
       if (b) b.style.width = (k.n ? Math.round(k.done / k.n * 100) : 0) + '%';
     }
@@ -1148,7 +1170,7 @@
         afterScan(hit, false);
       });
       var fs = document.getElementById('pcFilt');
-      if (fs) fs.addEventListener('change', function () { P.filt = fs.value; document.getElementById('pcBody').innerHTML = rowsHtml(); });
+      if (fs) fs.addEventListener('change', function () { P.filt = fs.value; document.getElementById('pcBody').innerHTML = rowsHtml(); refreshProgress(); });
       var dsel = document.getElementById('pcDsel');
       if (dsel) dsel.addEventListener('change', function () { try { localStorage.setItem('mw-pc-desc-' + P.cur.id, dsel.value); } catch (e) {} document.getElementById('pcBody').innerHTML = rowsHtml(); });
       var fx = document.getElementById('pcFix');

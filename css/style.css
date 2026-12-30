@@ -974,6 +974,7 @@ body.ana-lock { overflow: hidden; }
 /* Physical Check v2: 4 isian, kondisi A–E, info material, tampilan kartu di HP */
 .pc-legend { margin-top: 8px; }
 .pc-sapinfo { margin-top: 6px; }
+.pc-sapinfo:empty { display: none; }
 .pw-modal.pc-buka .card { max-width: 440px; margin: auto 0; }
 .pc-buka .btn[data-bk] { width: 100%; justify-content: center; margin-top: 12px; }
 .pc-buka .btn + .small { margin-top: 4px; }
