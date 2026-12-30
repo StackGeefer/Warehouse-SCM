@@ -79,6 +79,33 @@
       var g = S.idx && S.idx.mats, a = g && g.get(m), b = g && lama && g.get(lama);
       return a && (a.rows.length || !b) ? a : b || null;
     }
+    // ---------- Qty SAP: ikut data SAP terbaru selama Berjalan, dikunci saat Tandai Selesai ----------
+    // meta.sapMode hanya ada setelah Buka lagi: 'lama' = tetap qty yang terkunci, 'baru' = ikut data terbaru lagi.
+    // Selama ikut data terbaru, qty yang tersimpan (sw / sap) tidak disentuh; baru diganti saat dikunci.
+    function sapLive() { return !!(P.cur && isOpen(P.cur.meta) && P.cur.meta.sapMode !== 'lama' && S.idx && S.idx.homeDate); }
+    function qtyBaru(x) {
+      var o = matOf(codeOf(x), kiOf(x).mo);
+      return o ? o.homeStock || 0 : (P.cur.qdoc || x.sap != null ? 0 : null);
+    }
+    function swOf(x) { return P.cur.qdoc && x.sw !== undefined && sapLive() ? qtyBaru(x) : x.sw; }
+    function sapOf(x) { return !P.cur.qdoc && sapLive() ? qtyBaru(x) : x.sap; } // check berbasis Excel: x.sap = Qty Doc, tidak pernah berubah
+    function sapTgl() { return sapLive() ? S.idx.homeDate : P.cur.sapDate; }
+    function sapInfo() {
+      var m = P.cur.meta, t = '<b>' + fmtDate(sapTgl()) + '</b>';
+      return (!isOpen(m) ? 'Qty SAP dikunci di data ' + t + '.' : m.sapMode === 'lama' ? 'Qty SAP tetap memakai data lama ' + t + ', tidak ikut data baru.'
+        : sapLive() ? 'Qty SAP mengikuti data SAP terbaru: ' + t + '. Dikunci saat Tandai Selesai.' : 'Qty SAP memakai data ' + t + '.') +
+        (isOpen(m) && m.sapMode && canManage() ? ' <button class="btn sm" data-pc="sap-ganti">' + (m.sapMode === 'lama' ? 'Sesuaikan SAP Baru' : 'Pakai SAP Lama (' + fmtDate(P.cur.sapDate) + ')') + '</button>' : '');
+    }
+    // data SAP baru yang di-upload saat halaman ini terbuka ikut terbaca (dicek saat dibuka lalu tiap ±1 menit)
+    async function cekSap() {
+      if (!sapLive()) return;
+      P.sapAt = Date.now();
+      var id = P.cur.id;
+      if (!(await ctx.refreshSap()) || !P.cur || P.cur.id !== id || !sapLive()) return;
+      P.kic = null; P.cur.items.forEach(refreshRow); refreshProgress();
+      var el = document.getElementById('pcSap'); if (el) el.innerHTML = sapInfo();
+      toast('Qty SAP diperbarui ke data ' + fmtDate(S.idx.homeDate));
+    }
     // KIMAP terpotong: 10 karakter, bukan KIMAP yang dikenal di stok / padanan SAP, padahal di SAP ada KIMAP 12 karakter
     // berawalan sama. Hasil: semua KIMAP lengkap yang mungkin ([] = tidak terpotong).
     function fullOf(code) {
@@ -540,15 +567,16 @@
       if (ctx.route() !== 'pc' || ctx.routeArg() !== id) return;
       drawCheck();
       startPoll();
+      cekSap().catch(function () {}); // gagal dibaca: dicoba lagi saat putaran berikutnya
       if (P.det === null) ensureDet().then(function () { if (P.cur && P.cur.id === id) refreshOut(); });
     }
     // jenis hasil: 'match' (PC = Doc/SAP), 'sapok' (beda dengan Qty Doc tapi sama dengan Qty SAP website -> bukan selisih), 'sel' (selisih)
     var SAMA = 'Selisih Doc, sama SAP';
     function kindOf(x, q) {
       if (q === undefined) q = val(x, 'q');
-      if (q == null || x.sap == null) return null;
-      if (q === x.sap) return 'match';
-      if (P.cur && P.cur.qdoc && x.sw != null && !x.rk && q === x.sw) return 'sapok';
+      if (q == null || sapOf(x) == null) return null;
+      if (q === sapOf(x)) return 'match';
+      if (P.cur && P.cur.qdoc && swOf(x) != null && !x.rk && q === swOf(x)) return 'sapok';
       return 'sel';
     }
     function counts() {
@@ -591,7 +619,7 @@
       var tabs = ['Semua', 'Belum dihitung', 'Sudah dihitung'].concat(sap ? ['Selisih'] : [], sap && c.qdoc ? [SAMA] : []);
       view().innerHTML =
         '<div class="card card-pad pc-head"><div class="toolbar"><a class="btn sm" href="#/pc">← Daftar</a><div style="min-width:0;flex:1"><h3 style="margin:0">' + esc(meta.title) + '</h3>' +
-        '<div class="small muted">' + fmtDate(meta.date) + ' · dibuat ' + esc(meta.by || '') + (c.baseName ? ' · data ' + esc(c.baseName) + (c.loc ? ' (' + esc(c.loc) + ')' : '') : (c.sapDate ? ' · data SAP ' + fmtDate(c.sapDate) : '')) + (c.cur === 'USD' ? ' · harga US$' : '') + '</div></div>' +
+        '<div class="small muted">' + fmtDate(meta.date) + ' · dibuat ' + esc(meta.by || '') + (c.baseName ? ' · data ' + esc(c.baseName) + (c.loc ? ' (' + esc(c.loc) + ')' : '') : (sapTgl() ? ' · data SAP ' + fmtDate(sapTgl()) : '')) + (c.cur === 'USD' ? ' · harga US$' : '') + '</div></div>' +
         (open ? '<span class="badge warn">Berjalan</span>' : '<span class="badge ok">Selesai</span>') + '</div>' +
         '<div class="pc-prog"><div><b id="pcDone">' + k.done + '</b> / ' + k.n + ' dihitung' + (function () { var ad = c.items.filter(function (x) { return x.add; }).length; return c.qdoc && ad ? ' <span class="muted">(' + (k.n - ad) + ' KIMAP Doc + ' + ad + ' tambahan)</span>' : ''; })() + (sap ? ' · <span id="pcSel">' + k.sel + '</span> selisih' + (c.qdoc ? ' · <span id="pcSok">' + k.sok + '</span> sama SAP (beda Doc)' : '') : '') + '</div><div class="progress"><i id="pcBar" style="width:' + pct + '%"></i></div></div>' +
         '<div class="toolbar" style="margin-top:10px"><div class="pc-find"><input class="input" id="pcQ" placeholder="Cari KIMAP / deskripsi / bin…" value="' + esc(P.q) + '">' +
@@ -604,6 +632,7 @@
           '<button class="btn sm danger" data-pc="delete">Hapus</button>' : '') + '</div>' +
         (cut ? '<div class="pc-warn">⚠ <b>' + cut + ' KIMAP di daftar ini terpotong 10 karakter</b>, sehingga Qty SAP-nya tidak terbaca dan material yang berbeda bisa tergabung. <label class="btn sm">Perbaiki dari Excel<input type="file" id="pcFix" accept=".xlsx,.xls,.xlsm" hidden></label></div>' : '') +
         '<div class="pc-save" id="pcSave">' + saveText() + '</div>' +
+        (sap ? '<div class="small muted pc-sapinfo" id="pcSap">' + sapInfo() + '</div>' : '') +
         (ed ? '<div class="pc-legend small muted">Kondisi: ' + Object.keys(KOND).map(function (l) { return '<b>' + l + '</b> ' + KOND[l]; }).join(' · ') + '</div>' : '') +
         '</div>' +
         '<div class="card pc-card" style="margin-top:14px"><div class="table-wrap tall pc-wrap"><table class="grid pc-table' + (ed ? ' pc-ed' : '') + (sap ? ' pc-sapv' : '') + '"><thead><tr><th class="c">No</th><th>Material</th>' +
@@ -977,8 +1006,8 @@
       if (x.u) chips.push('UoM <b>' + esc(x.u) + '</b>');
       if (x.bin || x.sloc) chips.push('Bin <b>' + esc(val(x, 'nb') || x.bin || x.sloc) + '</b>');
       if (x.add) chips.push('<span style="color:var(--warn)">Tambahan' + (P.cur.qdoc ? ' · tidak ada di Doc' : '') + '</span>');
-      if (sap && P.cur.qdoc) chips.push('<small>Qty SAP ' + nf(x.sw) + '</small>');
-      if (sap && x.sap != null) chips.push(sLbl() + ' <b>' + nf(x.sap) + '</b>' + (x.parts ? ' <small>(' + esc(partsText(x)) + ')</small>' : ''));
+      if (sap && P.cur.qdoc) chips.push('<small>Qty SAP ' + nf(swOf(x)) + '</small>');
+      if (sap && sapOf(x) != null) chips.push(sLbl() + ' <b>' + nf(sapOf(x)) + '</b>' + (x.parts ? ' <small>(' + esc(partsText(x)) + ')</small>' : ''));
       var ov = document.createElement('div');
       ov.className = 'pw-modal pc-entry';
       ov.innerHTML = '<div class="card card-pad" role="dialog" aria-label="Isi hasil hitung">' +
@@ -1049,7 +1078,7 @@
       }
     }
 
-    function diffOf(x) { var q = val(x, 'q'); return q != null && x.sap != null ? q - x.sap : null; }
+    function diffOf(x) { var q = val(x, 'q'), s = sapOf(x); return q != null && s != null ? q - s : null; }
     function diffHtml(x) {
       var d = diffOf(x);
       if (d == null) return '<span class="muted">—</span>';
@@ -1066,7 +1095,7 @@
       var miss = ed && needK(x);
       return '<tr data-m="' + esc(x.m) + '" class="' + (q != null ? 'pc-filled' : '') + (miss ? ' pc-miss' : '') + '"><td class="c muted pc-no">' + (o.i + 1) + '</td>' +
         '<td class="pc-mat"><div class="mat-desc">' + (dsc(x) ? esc(dsc(x)) : '<span class="muted">(tidak ada di data)</span>') + '</div>' + codesHtml(x) + infoHtml(x) + '</td>' +
-        (sap ? (P.cur.qdoc ? '<td class="num pc-sw" data-label="Qty SAP">' + nf(x.sw) + '</td>' : '') + '<td class="num pc-sap" data-label="' + sLbl() + '"><b>' + nf(x.sap) + '</b></td>' : '') +
+        (sap ? (P.cur.qdoc ? '<td class="num pc-sw" data-label="Qty SAP">' + nf(swOf(x)) + '</td>' : '') + '<td class="num pc-sap" data-label="' + sLbl() + '"><b>' + nf(sapOf(x)) + '</b></td>' : '') +
         '<td class="num pc-qc" data-label="' + qLbl() + '">' + (ed ? '<input class="input pc-q" type="number" inputmode="decimal" step="any" min="0" data-pcf="q" data-m="' + esc(x.m) + '" value="' + (q == null ? '' : esc(q)) + '" placeholder="qty">' : '<b>' + nf(q) + '</b>') + '</td>' +
         '<td class="pc-kc" data-label="Kondisi" data-kc="' + esc(x.m) + '">' + kondHtml(x, ed) + '</td>' +
         '<td class="pc-bc" data-label="Storage Bin">' + (ed ? '<input class="input pc-t" data-pcf="nb" data-m="' + esc(x.m) + '" value="' + esc(val(x, 'nb') || '') + '" placeholder="' + esc(x.bin ? 'bin baru (opsional)' : 'opsional') + '">' : esc(val(x, 'nb') || '')) + '</td>' +
@@ -1094,6 +1123,8 @@
       var kc = tr.querySelector('[data-kc]'); if (kc) kc.innerHTML = kondHtml(x, ed);
       var fc = tr.querySelector('[data-fc]'); if (fc) { var fh = fotoHtml(x, ed); if (fc.getAttribute('data-fh') !== fh) { fc.innerHTML = fh; fc.setAttribute('data-fh', fh); } }
       var by = tr.querySelector('[data-by]'); if (by) by.innerHTML = byHtml(x);
+      var sw = tr.querySelector('.pc-sw'); if (sw) sw.textContent = nf(swOf(x));
+      var sp = tr.querySelector('.pc-sap b'); if (sp) sp.textContent = nf(sapOf(x));
       var df = tr.querySelector('[data-diff]'); if (df) df.innerHTML = diffHtml(x);
       var q = val(x, 'q');
       tr.classList.toggle('pc-filled', q != null);
@@ -1281,18 +1312,21 @@
             else if (P.cur) {
               var nm = di.list.filter(function (c) { return c.id === P.cur.id; })[0];
               if (!nm) { toast('Physical Check ini sudah dihapus', true); location.hash = '#/pc'; return; }
-              if (nm.status !== P.cur.meta.status) { P.cur.meta = nm; drawCheck(); }
+              if (nm.status !== P.cur.meta.status || nm.sapMode !== P.cur.meta.sapMode) { await renderCheck(P.cur.id); return; } // isi & Qty SAP yang dikunci ikut dibaca ulang
               else P.cur.meta = nm;
             }
           }
         }
       }
       if (!arg || !P.cur || P.cur.id !== arg) return;
+      if (Date.now() - (P.sapAt || 0) > 60000) await cekSap().catch(function () {});
+      if (!P.cur || P.cur.id !== arg) return;
       var r = await ctx.ghCond(itemsPath(arg), P.etag);
       if (r.status !== 200 || !r.text || r.text === P.txt) return;
       P.etag = r.etag; P.txt = r.text;
       var d = await ctx.decryptText(r.text);
       if (!d || !d.items || P.saving || !P.cur || P.cur.id !== arg) return;
+      P.cur.sapDate = d.sapDate;
       mergeRemote(d.items);
     }
     function mergeRemote(items) {
@@ -1300,7 +1334,7 @@
       P.cur.items.forEach(function (x) { old[x.m] = x; });
       var changed = items.filter(function (x) {
         var o = old[x.m]; if (!o) { structural = true; return false; }
-        return FIELDS.some(function (f) { return (o[f] == null ? '' : o[f]) !== (x[f] == null ? '' : x[f]); }) || o.by !== x.by || o.at !== x.at || (o.f || '') !== (x.f || '');
+        return FIELDS.some(function (f) { return (o[f] == null ? '' : o[f]) !== (x[f] == null ? '' : x[f]); }) || o.sw !== x.sw || o.sap !== x.sap || o.by !== x.by || o.at !== x.at || (o.f || '') !== (x.f || '');
       });
       P.cur.items = items;
       if (structural) {
@@ -1312,14 +1346,69 @@
     }
 
     // ---------- aksi Owner / Co-Owner ----------
-    async function updateMeta(fn, msg) {
+    async function updateMeta(fn, msg, lain) {
       var id = P.cur.id;
-      await pass().atomicMulti([{ path: IDX, varName: 'MW_PC', note: 'Physical Check — daftar', mutate: function (cur) {
+      await pass().atomicMulti((lain || []).concat([{ path: IDX, varName: 'MW_PC', note: 'Physical Check — daftar', mutate: function (cur) {
         cur = cur || emptyIdx();
         var meta = cur.list.filter(function (c) { return c.id === id; })[0];
         if (meta) fn(meta);
         P.idx = cur; return cur;
-      } }], msg);
+      } }]), msg);
+    }
+    function jalankan(teks, kerja) {
+      loading(teks);
+      return kerja().catch(function (err) { toast('Gagal: ' + err.message, true); }).then(function () { loading(false); });
+    }
+    // Selesai: Qty SAP semua baris dikunci di data SAP paling akhir (kecuali memang memilih tetap SAP lama)
+    async function tutup() {
+      if (hasPending()) { toast('Tunggu sampai semua isian tersimpan', true); schedule(10); return; }
+      var id = P.cur.id, kunci = sapLive();
+      loading('Membaca data SAP terbaru…');
+      try { if (kunci) { await ctx.refreshSap(); P.sapAt = Date.now(); } }
+      catch (e) { toast('Belum ditandai Selesai karena data SAP terbaru gagal dibaca (' + e.message + '). Coba lagi.', true); return; }
+      finally { loading(false); }
+      if (!P.cur || P.cur.id !== id) return;
+      var tgl = sapTgl();
+      if (!confirm('Tandai Physical Check ini Selesai?\nQty SAP dikunci di data ' + fmtDate(tgl) + (kunci ? '' : ' (SAP lama)') + '. Isian dikunci (bisa dibuka lagi oleh Owner / Co-Owner).')) return;
+      await jalankan('Menyimpan…', async function () {
+        var spec = kunci ? [{ path: itemsPath(id), varName: 'MW_PCI', note: 'Physical Check ' + id, mutate: function (cur) {
+          if (!cur) throw new Error('Physical Check sudah dihapus');
+          cur.items.forEach(function (x) { if (!P.cur.qdoc) x.sap = qtyBaru(x); else if (x.sw !== undefined) x.sw = qtyBaru(x); });
+          cur.sapDate = tgl; return cur;
+        } }] : [];
+        await updateMeta(function (m) { m.status = 'Selesai'; m.closedAt = new Date().toISOString(); m.sapDate = tgl; delete m.sapMode; }, 'Physical Check: selesai "' + P.cur.meta.title + '" (' + me() + ')', spec);
+        toast('Physical Check selesai, Qty SAP dikunci di data ' + fmtDate(tgl));
+        await renderCheck(id);
+      });
+    }
+    async function setSap(mode, buka) {
+      await jalankan('Menyimpan…', async function () {
+        await updateMeta(function (m) { m.status = 'Berjalan'; m.closedAt = null; m.sapMode = mode; }, 'Physical Check: ' + (buka ? 'dibuka lagi' : 'ganti data SAP') + ' "' + P.cur.meta.title + '" (' + me() + ')');
+        await renderCheck(P.cur.id);
+        toast((buka ? 'Physical Check dibuka lagi. ' : '') + (mode === 'lama' ? 'Qty SAP tetap data ' : 'Qty SAP mengikuti data terbaru, ') + fmtDate(sapTgl()));
+      });
+    }
+    // Buka lagi: pilih Qty SAP ikut data terbaru atau tetap yang terkunci
+    async function bukaLagi() {
+      var id = P.cur.id;
+      loading('Membaca data SAP terbaru…');
+      await ctx.refreshSap().catch(function () {}); // gagal dibaca: dicoba lagi setelah dibuka
+      loading(false);
+      if (!P.cur || P.cur.id !== id || isOpen(P.cur.meta)) return;
+      var baru = S.idx && S.idx.homeDate, n = baru ? P.cur.items.filter(function (x) { var q = P.cur.qdoc ? x.sw : x.sap; return q !== undefined && q !== qtyBaru(x); }).length : 0, ov = document.createElement('div');
+      ov.className = 'pw-modal pc-entry pc-buka';
+      ov.innerHTML = '<div class="card card-pad" role="dialog" aria-label="Buka lagi Physical Check"><h3 style="margin:0">Buka lagi Physical Check</h3>' +
+        '<p>Qty SAP mau memakai data yang mana?</p>' +
+        '<button class="btn primary" data-bk="baru"' + (baru ? '' : ' disabled') + '>Sesuaikan SAP Baru' + (baru ? ' (' + fmtDate(baru) + ')' : '') + '</button><div class="small muted">' + (n ? nf(n) + ' baris Qty SAP-nya berubah.' : 'Tidak ada Qty SAP yang berbeda saat ini.') + ' Terus ikut data terbaru sampai ditandai Selesai lagi.</div>' +
+        '<button class="btn" data-bk="lama">Tetap SAP Lama (' + fmtDate(P.cur.sapDate) + ')</button><div class="small muted">Qty SAP tetap seperti saat dikunci.</div>' +
+        '<button class="btn sm" data-bk="batal">Batal</button></div>';
+      document.body.appendChild(ov);
+      ov.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-bk]'), a = b && b.getAttribute('data-bk');
+        if (!a) return;
+        ov.remove();
+        if (a !== 'batal') setSap(a, true);
+      });
     }
     // KIMAP tambahan (tidak ada di daftar): info dari data SAP website. Check berbasis Excel: Qty Doc = 0 (tidak ada di Doc),
     // Qty SAP website jadi pembanding; harga SAP (Rupiah) disimpan terpisah bila check memakai US$.
@@ -1589,14 +1678,14 @@
     // ---------- Download Excel (format laporan rapi) ----------
     function statusOf(x) {
       if (x.q == null) return 'Belum dihitung';
-      if (x.sap == null) return 'Tidak ada qty SAP';
-      var d = x.q - x.sap;
-      if (d !== 0 && P.cur && P.cur.qdoc && x.sw != null && !x.rk && x.q === x.sw) return 'Sama SAP';
+      if (sapOf(x) == null) return 'Tidak ada qty SAP';
+      var d = x.q - sapOf(x);
+      if (d !== 0 && P.cur && P.cur.qdoc && swOf(x) != null && !x.rk && x.q === swOf(x)) return 'Sama SAP';
       return d === 0 ? 'Match' : d < 0 ? 'Selisih Kurang' : 'Selisih Lebih';
     }
     async function exportExcel() {
       // qty aktual 0 -> kondisi kosong (hanya di laporan; data tersimpan tidak diubah)
-      var c = Object.assign({}, P.cur, { items: P.cur.items.map(function (x) { return x.q === 0 && x.k ? Object.assign({}, x, { k: null }) : x; }) });
+      var c = Object.assign({}, P.cur, { sapDate: sapTgl(), items: P.cur.items.map(function (x) { return Object.assign({}, x, { sap: sapOf(x), sw: swOf(x) }, x.q === 0 ? { k: null } : {}); }) });
       loading('Menyiapkan Excel…');
       try {
         await ensureDet();
@@ -1710,18 +1799,12 @@
       else if (a === 'excel') exportExcel();
       else if (a === 'add') addCodes();
       else if (a === 'delete') remove();
-      else if (a === 'close' || a === 'reopen') {
-        if (a === 'close' && hasPending()) { toast('Tunggu sampai semua isian tersimpan', true); schedule(10); return; }
-        if (a === 'close' && !confirm('Tandai Physical Check ini Selesai? Isian dikunci (bisa dibuka lagi oleh Owner / Co-Owner).')) return;
-        loading('Menyimpan…');
-        updateMeta(function (m) { m.status = a === 'close' ? 'Selesai' : 'Berjalan'; m.closedAt = a === 'close' ? new Date().toISOString() : null; }, 'Physical Check: ' + (a === 'close' ? 'selesai' : 'dibuka lagi') + ' "' + P.cur.meta.title + '" (' + me() + ')')
-          .then(function () { toast(a === 'close' ? 'Physical Check selesai' : 'Physical Check dibuka lagi'); return renderCheck(P.cur.id); })
-          .catch(function (err) { toast('Gagal: ' + err.message, true); })
-          .then(function () { loading(false); });
-      }
+      else if (a === 'close') tutup();
+      else if (a === 'reopen') bukaLagi();
+      else if (a === 'sap-ganti') setSap(P.cur.meta.sapMode === 'lama' ? 'baru' : 'lama');
     });
     window.addEventListener('beforeunload', function (e) { if (hasPending()) { e.preventDefault(); e.returnValue = ''; } });
-    window.addEventListener('hashchange', function () { closeScanner(); closeEntry(); document.querySelectorAll('.pc-fix').forEach(function (el) { el.remove(); }); if (ctx.route() !== 'pc') stopPoll(); });
+    window.addEventListener('hashchange', function () { closeScanner(); closeEntry(); document.querySelectorAll('.pc-fix, .pc-buka').forEach(function (el) { el.remove(); }); if (ctx.route() !== 'pc') stopPoll(); });
     document.addEventListener('visibilitychange', function () { if (!document.hidden && ctx.route() === 'pc' && P.poll) { stopPoll(); poll().catch(function () {}).then(startPoll); } });
 
     return { render: render, loadIndex: loadIndex, lastOf: lastOf, hasPending: hasPending, flush: flush, kondLabel: function (k) { return KONDL[k] || ''; } };
