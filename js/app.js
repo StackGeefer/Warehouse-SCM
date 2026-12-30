@@ -51,7 +51,7 @@
   };
 
   // Repo GitHub tempat data website disimpan (bisa diganti di Pengaturan)
-  var APP_VERSION = '20261230a'; // samakan dengan ?v= di index.html setiap rilis
+  var APP_VERSION = '20261230b'; // samakan dengan ?v= di index.html setiap rilis
   var DEFAULT_REPO = 'StackGeefer/Warehouse-SCM';
   var GH_BRANCH = 'main';
   var RECENT_MS = 15 * 60 * 1000;
@@ -1494,7 +1494,7 @@
   function pcMod() {
     if (!Pc) Pc = window.PcModule({
       S: S, esc: esc, toast: toast, loading: loading, route: function () { return currentRoute().name; }, routeArg: function () { return currentRoute().arg; },
-      isOwner: isOwner, readOnly: isLihat, canInput: function () { return canWarehouse() && !isLihat(); }, pass: passMod, loadDet: loadDet, notAuth: function () { return isZona() ? NOT_AUTH : ''; },
+      isOwner: isOwner, readOnly: isLihat, canInput: function () { return canWarehouse() && !isLihat(); }, pass: passMod, loadDet: loadDet, refreshSap: refreshSap, notAuth: function () { return isZona() ? NOT_AUTH : ''; },
       loadExcelJS: Exporter.loadExcelJS, audit: logDelete, homeName: homeName, tabs: pcTabs,
       hasToken: function () { return !!ghToken(); }, ghCond: ghCond,
       decryptText: function (text) { var m = /"(MWK1\.[^"]+)"/.exec(text || ''); return m ? Vault.decrypt(S.key, m[1]) : Promise.resolve(null); }
@@ -2426,6 +2426,35 @@
     }
     if (!best) throw new Error('Riwayat detail MB51 gagal dimuat (' + errs.join('; ') + '). Upload dibatalkan supaya riwayat transaksi untuk Analisa Material tidak hilang — coba muat ulang halaman lalu upload lagi.');
     return clone(best);
+  }
+  // Data SAP yang di-upload orang lain saat halaman ini terbuka (dipakai Physical Check). true = data berganti.
+  // Semua jenis yang berubah dimuat dulu; bila ada yang gagal, data yang sedang dipakai tidak diganti.
+  var sapJob = null;
+  function refreshSap() {
+    if (!sapJob) sapJob = muatSapBaru().finally(function () { sapJob = null; });
+    return sapJob;
+  }
+  async function muatSapBaru() {
+    if (S.pending) return false; // ada data di browser ini yang belum dipublikasikan
+    await loadScript('data/manifest.js?t=' + Date.now());
+    var man = window.MW_MANIFEST, lama = S.man, ds = Object.assign({}, S.ds), n = 0;
+    if (!man || !lama || !(man.updatedAt > lama.updatedAt)) return false;
+    for (var i = 0; i < Vault.TYPES.length; i++) {
+      var t = Vault.TYPES[i], v = Vault.activeVersion(man, t), a = Vault.activeVersion(lama, t);
+      if (!v || (a && a.id === v.id && ds[t])) continue;
+      await loadScript(Vault.snapPath(v.id) + '?v=' + encodeURIComponent(v.id));
+      var payload = window.MW_SNAP && window.MW_SNAP[v.id];
+      if (!payload) throw new Error('file data ' + TYPE_SHORT[t] + ' tidak ditemukan');
+      ds[t] = await Vault.decrypt(S.key, payload);
+      delete window.MW_SNAP[v.id];
+      await Store.set('ds-' + t, { id: v.id, data: ds[t] });
+      n++;
+    }
+    if (S.man !== lama || S.pending) return false; // sementara itu ada upload dari browser ini
+    S.man = man;
+    if (!n) return false;
+    S.ds = ds; rebuild();
+    return true;
   }
   async function loadData() {
     var ds = { stock: null, oa: null, mb51: null };

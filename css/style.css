@@ -973,6 +973,10 @@ body.ana-lock { overflow: hidden; }
 }
 /* Physical Check v2: 4 isian, kondisi A–E, info material, tampilan kartu di HP */
 .pc-legend { margin-top: 8px; }
+.pc-sapinfo { margin-top: 6px; }
+.pw-modal.pc-buka .card { max-width: 440px; margin: auto 0; }
+.pc-buka .btn[data-bk] { width: 100%; justify-content: center; margin-top: 12px; }
+.pc-buka .btn + .small { margin-top: 4px; }
 .pc-info { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 5px; font-size: 11.5px; color: var(--muted); }
 .pc-info b { color: var(--ink-2); font-weight: 700; }
 .pc-mat { min-width: 260px; }
