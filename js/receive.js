@@ -53,7 +53,7 @@
     { k: 'dendaVer', doc: 'Denda', t: 'Diverifikasi Oleh', def: 'other' },
     { k: 'dendaAppr', doc: 'Denda', t: 'Disetujui Oleh', def: '' }
   ];
-  var UOMS = ['PCS', 'EA', 'SET', 'UNIT', 'KG', 'L', 'M', 'M2', 'M3', 'ROLL', 'BOX', 'PAA', 'JT', 'LOT', 'TIN', 'DRUM', 'BTL', 'LBR', 'BAG', 'CYL'];
+  var UOMS = ['PCS', 'EA', 'ASY', 'SET', 'UNIT', 'KG', 'L', 'M', 'M2', 'M3', 'ROLL', 'BOX', 'PAA', 'JT', 'LOT', 'TIN', 'DRUM', 'BTL', 'LBR', 'BAG', 'CYL'];
   var DRAFT_KEY = 'mw:terima-draft';
 
   root.ReceiveModule = function (ctx) {

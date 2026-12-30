@@ -41,7 +41,7 @@
     'Ex Drilling': ['Manifest (dokumen informasi material)', 'Keterangan status material (stock / non stock)', 'Inspection report (third party / Fungsi User)', 'Reservasi return (kondisi baik)', 'Dokumen PO (Direct Charge)']
   };
   var ALASAN_DC = ['Material proyek — dibeli lebih awal sesuai jadwal pelaksanaan proyek', 'Memerlukan fasilitas penyimpanan khusus (mis. chemical)', 'Lainnya'];
-  var UOMS = ['PCS', 'EA', 'SET', 'UNIT', 'KG', 'L', 'M', 'M2', 'M3', 'ROLL', 'BOX', 'PAA', 'JT', 'LOT', 'TIN', 'DRUM', 'BTL', 'LBR', 'BAG', 'CYL', 'PALLET'];
+  var UOMS = ['PCS', 'EA', 'ASY', 'SET', 'UNIT', 'KG', 'L', 'M', 'M2', 'M3', 'ROLL', 'BOX', 'PAA', 'JT', 'LOT', 'TIN', 'DRUM', 'BTL', 'LBR', 'BAG', 'CYL', 'PALLET'];
   var DRAFT_KEY = 'mw:kembali-draft';
 
   root.ReturnModule = function (ctx) {
