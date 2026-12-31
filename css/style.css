@@ -1521,4 +1521,10 @@ tr.pca-empty.we td { background: var(--surface-2); color: var(--muted); }
 .pc-table td.pc-hl b, .pc-table th.pc-hlh, .pc-e-hl b, .pc-e-qty .pc-e-hl span { color: var(--warn); }
 .pc-e-qty { flex-wrap: wrap; }
 .pc-e-qty > div { flex-basis: 90px; }
+.pc-rw { display: block; margin-top: 4px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: inherit; font: inherit; font-size: 11.5px; cursor: pointer; white-space: nowrap; }
+.pc-riw .card { width: 100%; max-width: 560px; }
+.pc-riw-m { margin: 10px 0 4px; }
+.pc-riw #pcRiwN { margin: 8px 0 2px; }
+.pc-riw-r { padding: 9px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.pc-riw-r s { color: var(--muted); }
 .pc-ba textarea { width: 100%; height: auto; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; padding: 10px; resize: vertical; }

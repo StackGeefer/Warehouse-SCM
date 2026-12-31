@@ -672,6 +672,7 @@
         '<select class="select pc-filt" id="pcFilt" aria-label="Tampilkan">' + filts(k).map(function (t) { return '<option value="' + t[0] + '"' + (P.filt === t[0] ? ' selected' : '') + '>' + filtTxt(t) + '</option>'; }).join('') + '</select>' +
         '<select class="select pc-filt" id="pcDsel" aria-label="Deskripsi"><option value="lama"' + (dmode() === 'lama' ? ' selected' : '') + '>Desc lama</option><option value="baru"' + (dmode() === 'baru' ? ' selected' : '') + '>Desc baru</option></select></div>' +
         (sap ? '<button class="btn sm" data-pc="excel">Download Excel</button>' : '') +
+        '<button class="btn sm" data-pc="riwayat" title="Isian yang diubah, kapan, dan oleh siapa">Riwayat</button>' +
         (ed && !mg ? '<button class="btn sm" data-pc="add">+ Tambah KIMAP</button>' : '') +
         (mg ? (open ? (c.qdoc ? '<button class="btn sm" data-pc="ba" title="Isi daftar material hilang dari berita acara">BA Kehilangan</button>' : '') + '<button class="btn sm" data-pc="add">+ Tambah KIMAP</button><button class="btn sm success" data-pc="close">Tandai Selesai</button>' : '<button class="btn sm" data-pc="reopen">Buka lagi</button>') +
           '<button class="btn sm danger" data-pc="delete">Hapus</button>' : '') + '</div>' +
@@ -1143,7 +1144,56 @@
     function hlHtml(x) { var h = hlOf(x); return h ? '<b>' + nf(h) + '</b>' : '<span class="muted">—</span>'; }
     function byHtml(x) {
       if (P.queue[x.m]) return '<span style="color:var(--warn)">menyimpan…</span>';
-      return x.by ? '<span class="pc-who">' + esc(x.by) + '</span><span class="pc-at">' + fmtTime(x.at) + '</span>' : '';
+      return x.by ? '<span class="pc-who">' + esc(x.by) + '</span><span class="pc-at">' + fmtTime(x.at) + '</span>' + (kaliUbah(x) ? '<button class="pc-rw" data-pc="riwayat" data-m="' + esc(x.m) + '" title="Lihat riwayat perubahan">Diubah ' + kaliUbah(x) + 'x</button>' : '') : '';
+    }
+    // ---------- riwayat perubahan: x.lg = [[waktu, akun, kolom, isi lama, isi baru], …] ----------
+    var LG_MS = 120000; // koreksi oleh akun yang sama dalam 2 menit dianggap masih satu pengisian
+    function kosong(v) { return v == null || v === '' ? null : v; }
+    function catat(x, a, by, now) {
+      var lg = (x.lg || []).slice(), t = Date.parse(now);
+      if (!lg.length && (a.q == null || (a.fa && a.fb === by && t - Date.parse(a.fa) < LG_MS))) return; // pengisian pertama
+      FIELDS.forEach(function (f) {
+        var o = kosong(a[f]), n = kosong(x[f]);
+        if (o === n || (f === 'k' && n == null && x.q === 0)) return; // kondisi kosong sendiri saat qty 0
+        var i = lg.length - 1; while (i >= 0 && lg[i][2] !== f) i--;
+        if (i >= 0 && lg[i][1] === by && t - Date.parse(lg[i][0]) < LG_MS) {
+          o = lg[i][3]; lg.splice(i, 1);
+          if (o === n) return;
+        }
+        lg.push([now, by, f, o, n]);
+      });
+      if (lg.length) x.lg = lg; else delete x.lg;
+    }
+    function kaliUbah(x) { return uniq((x.lg || []).map(function (r) { return r[0]; })).length; }
+    function riwayat(items) {
+      var R = [];
+      items.forEach(function (x) { (x.lg || []).forEach(function (r) { R.push({ x: x, at: r[0], by: r[1], f: r[2], a: r[3], b: r[4] }); }); });
+      return R.sort(function (p, q) { return p.at < q.at ? 1 : p.at > q.at ? -1 : 0; });
+    }
+    function lgNama(f) { return f === 'q' ? qLbl() : { k: 'Kondisi', nb: 'Storage Bin', ket: 'Keterangan' }[f] || f; }
+    function lgIsi(f, v) { return v == null ? 'kosong' : f === 'q' ? nf(v) : String(v); }
+    function openRiw(m) {
+      var x = m && P.cur.items.filter(function (i) { return i.m === m; })[0], R = riwayat(x ? [x] : P.cur.items), ov = document.createElement('div'), MAX = 300;
+      ov.className = 'pw-modal pc-entry pc-riw';
+      ov.innerHTML = '<div class="card card-pad" role="dialog" aria-label="Riwayat perubahan"><div class="toolbar"><h3 style="margin:0;flex:1">Riwayat perubahan</h3><button class="btn sm" data-riw="tutup">Tutup</button></div>' +
+        (x ? '<div class="pc-riw-m"><div class="mat-desc">' + esc(dsc(x)) + '</div>' + codesHtml(x) + '</div>'
+          : '<p class="small muted">Setiap isian yang diubah setelah pertama kali dihitung, yang terbaru di atas.</p><input class="input" id="pcRiwQ" placeholder="Cari KIMAP, deskripsi, atau nama akun…">') +
+        '<div class="small muted" id="pcRiwN"></div><div id="pcRiwL"></div></div>';
+      document.body.appendChild(ov);
+      function isi(q) {
+        q = (q || '').trim().toLowerCase();
+        var L = q ? R.filter(function (r) { return [r.x.m, r.x.mo, r.x.mn, dsc(r.x), r.by].join(' ').toLowerCase().indexOf(q) >= 0; }) : R;
+        if (!x) ov.querySelector('#pcRiwN').textContent = nf(L.length) + ' perubahan pada ' + nf(uniq(L.map(function (r) { return r.x.m; })).length) + ' material' + (L.length > MAX ? ', tampil ' + MAX + ' terbaru. Cari untuk melihat yang lain.' : '');
+        ov.querySelector('#pcRiwL').innerHTML = (L.length ? L.slice(0, MAX).map(function (r) {
+          return '<div class="pc-riw-r">' + (x ? '' : '<div class="mat-desc">' + esc(dsc(r.x)) + '</div><div class="small muted">' + esc(codeOf(r.x)) + '</div>') +
+            '<div><span class="muted">' + esc(lgNama(r.f)) + ':</span> <s>' + esc(lgIsi(r.f, r.a)) + '</s> menjadi <b>' + esc(lgIsi(r.f, r.b)) + '</b></div>' +
+            '<div class="small muted">' + esc(r.by) + ' · ' + fmtTime(r.at) + '</div></div>';
+        }).join('') : '<div class="muted center" style="padding:18px">' + (q ? 'Tidak ada yang cocok.' : 'Belum ada perubahan yang tercatat.') + '</div>') +
+          (x && x.fa ? '<div class="pc-riw-r small muted">Pertama dihitung: ' + esc(x.fb || '') + ' · ' + fmtTime(x.fa) + '</div>' : '');
+      }
+      isi('');
+      var qi = ov.querySelector('#pcRiwQ'); if (qi) qi.addEventListener('input', function () { isi(qi.value); });
+      ov.addEventListener('click', function (e) { if (e.target === ov || e.target.closest('[data-riw]')) ov.remove(); });
     }
     function rowHtml(o) {
       var x = o.x, ed = editable(), sap = seesSap(), q = val(x, 'q');
@@ -1295,8 +1345,10 @@
             if (!cur) throw new Error('Physical Check sudah dihapus');
             cur.items.forEach(function (x) {
               var key = has(batch, x.m) ? x.m : (x.o || []).filter(function (m) { return has(batch, m); })[0], p = key && batch[key]; if (!p) return; // x.o: isian dari HP yang belum memuat ulang
+              var lama = Object.assign({}, x);
               Object.keys(p).forEach(function (f) { if (FIELDS.indexOf(f) >= 0) x[f] = p[f]; });
               if (x.q === 0) x.k = null;
+              catat(x, lama, by, now);
               x.by = by; x.at = now;
               // waktu & akun pertama kali dihitung (untuk Analisa jam/hari) — tidak berubah saat dikoreksi
               if (x.q == null) { delete x.fa; delete x.fb; } else if (!x.fa) { x.fa = now; x.fb = by; }
@@ -1635,6 +1687,7 @@
       y.nb = t.nb || b.nb || ''; y.ket = teks(t.ket, b.ket);
       if (t.f && (pakai || !b.f)) { y.f = t.f; y.fm = t.fm || t.m; }
       y.o = uniq((b.o || []).concat(t.o || [], t.m === b.m ? [] : t.m));
+      if (t.lg) y.lg = (b.lg || []).concat(t.lg).sort(function (p, q) { return p[0] < q[0] ? -1 : p[0] > q[0] ? 1 : 0; });
       if (OLD_RE.test(codeOf(t))) { if (!y.mo) y.mo = codeOf(t); if (!y.dO) y.dO = t.dO || t.d || ''; } // KIMAP & deskripsi lama tetap bisa dicari
       return y;
     }
@@ -1903,6 +1956,21 @@
           row.getCell(3).numFmt = CU === 'USD' ? '#,##0.00;[Red]-#,##0.00' : '#,##0;[Red]-#,##0';
           if (i === 0 || /^Kondisi/.test(ln[0])) row.eachCell(function (cl) { cl.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cl.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BLUE } }; });
         });
+        // ---- Riwayat perubahan ----
+        var rw = riwayat(P.cur.items);
+        if (rw.length) {
+          var wr = wb.addWorksheet('Riwayat Perubahan', { views: [{ state: 'frozen', ySplit: 1 }] });
+          [['Waktu', 18], ['Diubah oleh', 20], ['KIMAP', 15], ['Deskripsi Material', 46], ['Kolom', 14], ['Isi Lama', 26], ['Isi Baru', 26]].forEach(function (cl, i) {
+            wr.getColumn(i + 1).width = cl[1]; var h = wr.getRow(1).getCell(i + 1);
+            h.value = cl[0]; h.font = { bold: true, color: { argb: 'FFFFFFFF' } }; h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BLUE } }; h.border = border;
+          });
+          rw.forEach(function (r, i) {
+            var w = wr.getRow(i + 2); w.values = [fmtTime(r.at), r.by, codeOf(r.x), dsc(r.x), lgNama(r.f), r.a == null ? '' : r.a, r.b == null ? '' : r.b];
+            for (var c6 = 1; c6 <= 7; c6++) { w.getCell(c6).border = border; w.getCell(c6).alignment = { vertical: 'top', wrapText: c6 === 4 || c6 > 5 }; }
+            if (r.f === 'q') [6, 7].forEach(function (c7) { w.getCell(c7).numFmt = '#,##0.###'; });
+          });
+          wr.autoFilter = { from: { row: 1, column: 1 }, to: { row: rw.length + 1, column: 7 } };
+        }
         var buf = await wb.xlsx.writeBuffer(), a = document.createElement('a');
         a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
         a.download = c.meta.title.replace(/[\\/:*?"<>|]+/g, ' ').trim() + ' - Hasil Physical Check.xlsx';
@@ -1928,12 +1996,13 @@
       else if (a === 'add') addCodes();
       else if (a === 'delete') remove();
       else if (a === 'ba') openBa();
+      else if (a === 'riwayat') openRiw(b.getAttribute('data-m'));
       else if (a === 'close') tutup();
       else if (a === 'reopen') bukaLagi();
       else if (a === 'sap-ganti') setSap(P.cur.meta.sapMode === 'lama' ? 'baru' : 'lama');
     });
     window.addEventListener('beforeunload', function (e) { if (hasPending()) { e.preventDefault(); e.returnValue = ''; } });
-    window.addEventListener('hashchange', function () { closeScanner(); closeEntry(); document.querySelectorAll('.pc-fix, .pc-buka, .pc-ba').forEach(function (el) { el.remove(); }); if (ctx.route() !== 'pc') stopPoll(); });
+    window.addEventListener('hashchange', function () { closeScanner(); closeEntry(); document.querySelectorAll('.pc-fix, .pc-buka, .pc-ba, .pc-riw').forEach(function (el) { el.remove(); }); if (ctx.route() !== 'pc') stopPoll(); });
     document.addEventListener('visibilitychange', function () { if (!document.hidden && ctx.route() === 'pc' && P.poll) { stopPoll(); poll().catch(function () {}).then(startPoll); } });
 
     return { render: render, loadIndex: loadIndex, lastOf: lastOf, hasPending: hasPending, flush: flush, kondLabel: function (k) { return KONDL[k] || ''; } };
